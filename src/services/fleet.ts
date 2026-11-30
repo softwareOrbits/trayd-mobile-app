@@ -9,6 +9,7 @@ import type {
   MaintenanceItem,
   NewServiceScheduleInput,
   NewVanIssueInput,
+  PickerVan,
   RecursBy,
   ServiceScheduleItem,
   ServiceType,
@@ -70,42 +71,47 @@ export async function fetchMyVan(): Promise<Vehicle | null> {
   });
 }
 
-type ReportableVanRow = {
+type PickerVanRow = {
   id: string;
   registration: string;
   make: string | null;
   model: string | null;
+  assigned_driver: string | null;
+  assigned_driver_name: string | null;
+  is_pool: boolean | null;
 };
 
-export async function fetchReportableVans(): Promise<Vehicle[]> {
-  return offlineRead('reportablevans', async () => {
-    const listed = await supabase.rpc('fleet_list_vans');
-    if (!listed.error && Array.isArray(listed.data)) {
-      return (listed.data as ReportableVanRow[]).map(r =>
-        mapVehicle({
-          id: r.id,
-          registration: r.registration,
-          year: null,
-          make: r.make,
-          model: r.model,
-          colour: null,
-          status: 'active',
-          odometer_km: null,
-          nct_expiry: null,
-          motor_tax_expiry: null,
-          last_service_on: null,
-          next_service_due: null,
-        } as VehicleRow),
-      );
-    }
-    const { data, error } = await supabase
-      .from('vehicles')
-      .select(VEHICLE_SELECT)
-      .eq('status', 'active')
-      .order('registration', { ascending: true });
-    if (error) throw new Error(error.message);
-    return ((data ?? []) as VehicleRow[]).map(mapVehicle);
+export async function fetchPickerVans(): Promise<PickerVan[]> {
+  const me = await getMyMemberRef();
+  return offlineRead('pickervans', async () => {
+    const { data, error } = await supabase.rpc('fleet_vehicles_for_picker', {
+      p_business_id: me.businessId,
+    });
+    if (error) throw new Error('Could not load the vans.');
+    return ((data ?? []) as PickerVanRow[]).map(r => ({
+      id: r.id,
+      registration: r.registration,
+      make: r.make,
+      model: r.model,
+      assignedDriver: r.assigned_driver,
+      assignedDriverName: r.assigned_driver_name,
+      isPool: r.is_pool ?? !r.assigned_driver,
+    }));
   });
+}
+
+export async function requestVan(note: string): Promise<void> {
+  const me = await getMyMemberRef();
+  const { error } = await supabase.rpc('fleet_request_van', {
+    p_business_id: me.businessId,
+    p_note: note.trim() || null,
+  });
+  if (error) {
+    if (/not_a_member|no_business|42501|28000/.test(`${error.code ?? ''} ${error.message}`)) {
+      throw new Error('Could not send the request. Sign in again and retry.');
+    }
+    throw new Error('Could not send the request.');
+  }
 }
 
 export async function fetchOwnerFirstName(): Promise<string | null> {
@@ -409,10 +415,10 @@ export async function addServiceScheduleItem(
 }
 
 const REPORT_ISSUE_ERROR: Record<string, string> = {
-  vehicle_not_found: 'That van is no longer on the fleet.',
+  vehicle_not_found: 'That van is no longer on the fleet. Pick another van.',
   description_required: 'Tell us what’s wrong first.',
-  not_a_member: 'You don’t have permission to report issues.',
-  no_business: 'You don’t have permission to report issues.',
+  not_a_member: 'Could not submit. Sign in again and retry.',
+  no_business: 'Could not submit. Sign in again and retry.',
 };
 
 export async function reportVanIssue(

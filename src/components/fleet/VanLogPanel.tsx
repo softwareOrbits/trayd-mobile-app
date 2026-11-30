@@ -316,7 +316,7 @@ export const VanLogPanel = ({
           <View style={styles.reportBannerBody}>
             <Text style={styles.reportBannerTitle}>Report a van issue</Text>
             <Text style={styles.reportBannerSub}>
-              {`Goes straight to ${ownerName ?? 'the office'} & the van log`}
+              Added to the van's maintenance log
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.onPrimary} />

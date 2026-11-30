@@ -191,7 +191,9 @@ export const makeReportVanIssueStyles = (theme: Theme) =>
       fontFamily: theme.fonts.bold,
       color: theme.colors.primary,
     },
-    noVanWrap: { padding: 20 },
+    noVanWrap: { padding: 20, gap: 14 },
+    requestSheet: { gap: 10 },
+    kav: { flex: 1 },
   });
 
 export default makeReportVanIssueStyles;

@@ -7,10 +7,11 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 
 import { AskTraydFab, Button, InfoCard, useBottomNavHeight } from '@/components/ui';
 import { VanLogPanel } from '@/components/fleet/VanLogPanel';
+import { RequestVanSheet } from '@/components/fleet/RequestVanSheet';
 import {
   fetchMyVan,
   fetchOwnerFirstName,
-  fetchReportableVans,
+  fetchPickerVans,
   fetchVanLog,
 } from '@/services/fleet';
 import { getMyMemberRef } from '@/services/member';
@@ -21,7 +22,7 @@ import { useCollapsibleOnScroll } from '@/utils/useCollapsibleOnScroll';
 import { usePullRefresh } from '@/utils/usePullRefresh';
 import { toastError } from '@/utils/toast';
 import { makeFleetStyles } from '@/styles/fleet.styles';
-import type { MainStackParamList, VanLog, Vehicle } from '@/types';
+import type { MainStackParamList, PickerVan, VanLog, Vehicle } from '@/types';
 
 const FleetScreen = () => {
   const { colors } = useTheme();
@@ -39,6 +40,7 @@ const FleetScreen = () => {
   const [ownerName, setOwnerName] = useState<string | null>(null);
   const [myMemberId, setMyMemberId] = useState<string | null>(null);
   const [reportableCount, setReportableCount] = useState(0);
+  const [requestOpen, setRequestOpen] = useState(false);
 
   const load = useCallback(async (isActive: () => boolean = () => true) => {
     try {
@@ -46,7 +48,7 @@ const FleetScreen = () => {
         fetchMyVan(),
         fetchOwnerFirstName().catch(() => null),
         getMyMemberRef().catch(() => null),
-        fetchReportableVans().catch(() => [] as Vehicle[]),
+        fetchPickerVans().catch(() => [] as PickerVan[]),
       ]);
       if (!isActive()) return;
       setVan(vehicle);
@@ -132,21 +134,32 @@ const FleetScreen = () => {
               {`Once ${owner} assigns you a van, you'll see its NCT, tax and service status here and be able to report any issue straight from your phone.`}
             </Text>
           </View>
+          <Button
+            label="Report a van issue"
+            leftIcon="warning-outline"
+            fullWidth
+            onPress={() => navigation.navigate('ReportVanIssue', {})}
+          />
+          <Button
+            label="Request a van"
+            leftIcon="hand-left-outline"
+            variant="outlined"
+            fullWidth
+            onPress={() => setRequestOpen(true)}
+          />
           {reportableCount > 0 ? (
-            <Button
-              label="Report a van issue"
-              leftIcon="warning-outline"
-              fullWidth
-              onPress={() => navigation.navigate('ReportVanIssue', {})}
+            <InfoCard
+              icon="bus-outline"
+              title="Driving a shared van today?"
+              description="Tap Report a van issue and pick the van from the list. The report goes straight onto that van's maintenance log."
             />
           ) : null}
-          <InfoCard
-            icon="bus-outline"
-            title="Driving a shared van today?"
-            description={`Ask ${owner} to assign it to you so you can log checks and report issues against it.`}
-          />
         </ScrollView>
         <AskTraydFab collapsed={collapsed} />
+        <RequestVanSheet
+          visible={requestOpen}
+          onClose={() => setRequestOpen(false)}
+        />
       </View>
     );
   }

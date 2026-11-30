@@ -379,8 +379,8 @@ const EmployerWebViewScreen = () => {
           const now = Date.now();
           if (now - lastTapHaptic.current < TAP_HAPTIC_GAP_MS) break;
           lastTapHaptic.current = now;
-          if (msg.style === 'medium') haptics.press();
-          else haptics.tap();
+          if (msg.style === 'medium') haptics.nav();
+          else haptics.press();
           break;
         }
         case NativeMessage.DICTATE:
