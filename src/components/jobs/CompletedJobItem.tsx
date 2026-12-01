@@ -22,7 +22,7 @@ export const CompletedJobItem = ({
       <View style={styles.body}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1}>
-            {job.customerName ?? 'Customer'}
+            {job.title || job.customerName || 'Customer'}
           </Text>
           <View style={styles.trailing}>
             <Text style={styles.weekday}>{weekday}</Text>
@@ -35,7 +35,9 @@ export const CompletedJobItem = ({
         </View>
 
         <Text style={styles.subtitle} numberOfLines={1}>
-          {job.customerAddress ?? '-'}
+          {job.title
+            ? [job.customerName, job.customerAddress].filter(Boolean).join(' · ') || '-'
+            : job.customerAddress ?? '-'}
         </Text>
 
         <View style={styles.metaRow}>

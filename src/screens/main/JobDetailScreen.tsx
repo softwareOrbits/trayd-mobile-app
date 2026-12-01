@@ -787,7 +787,7 @@ const JobDetailScreen = () => {
 
   const header = (
     <JobHeader
-      title={detail?.customerName ?? 'Job'}
+      title={detail?.title || detail?.customerName || 'Job'}
       onBack={() => navigation.goBack()}
       right={
         cancelOnly ? (
@@ -1690,7 +1690,7 @@ const JobDetailScreen = () => {
             {joinDot(detail.jobNumber, JOB_TYPE_LABEL[detail.jobType])}
           </Text>
         </View>
-        <Text style={styles.title}>{detail.customerName ?? 'Customer'}</Text>
+        <Text style={styles.title}>{detail.title || detail.customerName || 'Customer'}</Text>
         {state === 'active' ? (
           <Text style={styles.subtitle}>
             {joinDot(

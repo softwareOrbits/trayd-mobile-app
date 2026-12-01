@@ -502,7 +502,7 @@ const JobsScreen = () => {
               activeTab === 'live' && liveActive.length > 0 ? (
                 <View style={styles.banner}>
                   <LiveNowBanner
-                    client={liveActive[0].customerName ?? 'Job'}
+                    client={liveActive[0].title || liveActive[0].customerName || 'Job'}
                     region={liveActive[0].customerAddress ?? ''}
                     {...metaFor(liveActive[0])}
                     assignee="just you"

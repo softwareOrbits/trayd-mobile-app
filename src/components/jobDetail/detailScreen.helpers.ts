@@ -21,6 +21,7 @@ export const detailFromCachedJob = (j: Job): JobDetail => ({
   createdById: null,
   createdByName: null,
   customerId: j.customerId,
+  title: j.title ?? null,
   customerName: j.customerName,
   customerPhone: null,
   customerEmail: null,

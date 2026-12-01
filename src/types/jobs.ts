@@ -27,6 +27,7 @@ export type JobStatusGroup = 'upcoming' | 'live' | 'paused' | 'done';
 /** One row from the `list_jobs` RPC. */
 export type Job = {
   id: string;
+  title?: string | null;
   jobNumber: string | null;
   jobType: JobType;
   status: JobStatus;
@@ -48,6 +49,7 @@ export type Job = {
 /** The richer `get_job_detail` RPC row. */
 export type JobDetail = {
   id: string;
+  title?: string | null;
   jobNumber: string | null;
   jobType: JobType;
   status: JobStatus;

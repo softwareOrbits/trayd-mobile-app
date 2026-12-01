@@ -16,6 +16,7 @@ import type { Job, JobDetail, JobType } from '@/types';
 import { enqueue } from './syncEngine';
 
 export type OfflineJobInput = {
+  title?: string | null;
   customerId?: string;
   newCustomer?: NewCustomerPayload | null;
   customerName: string;
@@ -43,6 +44,7 @@ export async function queueOfflineJob(
     kind: 'job.start',
     payload: {
       tempJobId,
+      title: input.title?.trim() || null,
       customerId: input.customerId,
       newCustomer: input.newCustomer ?? undefined,
       jobType: input.jobType,
@@ -104,6 +106,7 @@ export async function queueOfflineJob(
 
   const job: Job = {
     id: tempJobId,
+    title: input.title?.trim() || null,
     jobNumber: null,
     jobType: input.jobType,
     status: 'active',

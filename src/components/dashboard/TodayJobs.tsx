@@ -85,7 +85,7 @@ export const TodayJobs = () => {
 
   const items = jobs.map(job => {
     const live = job.status === 'active' || job.status === 'paused';
-    const name = job.customerName ?? JOB_TYPE_LABEL[job.jobType];
+    const name = job.title || job.customerName || JOB_TYPE_LABEL[job.jobType];
     const locality = localityOf(job.customerAddress);
     return {
       key: job.jobId,

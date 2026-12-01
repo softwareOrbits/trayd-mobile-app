@@ -316,7 +316,14 @@ const CalendarScreen = () => {
             accent: colors.warning,
           }
         : jobBadge(job.status);
-    const name = job.customerName ?? JOB_TYPE_LABEL[job.jobType];
+    const name = job.title || job.customerName || JOB_TYPE_LABEL[job.jobType];
+    const sub = [
+      job.title ? job.customerName : null,
+      JOB_TYPE_LABEL[job.jobType],
+      STATUS_WORD[job.status],
+    ]
+      .filter(Boolean)
+      .join(' · ');
     const eircode = job.customerEircode?.trim() || null;
     const time = timeOf(job.scheduledStartTime);
     return (
@@ -341,8 +348,8 @@ const CalendarScreen = () => {
               <Text style={styles.jobTitle} numberOfLines={1}>
                 {name}
               </Text>
-              <Text style={styles.rowSub}>
-                {JOB_TYPE_LABEL[job.jobType]} · {STATUS_WORD[job.status]}
+              <Text style={styles.rowSub} numberOfLines={1}>
+                {sub}
               </Text>
             </View>
             <Ionicons

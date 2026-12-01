@@ -52,7 +52,7 @@ export type NativeInboundMessage =
       base64: string;
       mimeType?: string;
     }
-  | { type: typeof NativeMessage.HAPTIC; style?: 'light' | 'medium' | 'success' | 'warning' }
+  | { type: typeof NativeMessage.HAPTIC; style?: 'light' | 'medium' | 'nav' | 'success' | 'warning' }
   | { type: typeof NativeMessage.ALIVE; ok: boolean }
   | { type: typeof NativeMessage.DICTATE; action: 'start' | 'stop' }
   | {
@@ -113,6 +113,7 @@ const TAP_HAPTICS_JS = `(function(){try{
   document.addEventListener('click', function(event){
     try {
       var target = event.target;
+      if (window.__traydWebHaptics) return;
       if (!(target instanceof Element) || !window.ReactNativeWebView) return;
       if (target.closest(TEXT)) return;
       var el = target.closest(TAPPABLE) || pointerTarget(target);

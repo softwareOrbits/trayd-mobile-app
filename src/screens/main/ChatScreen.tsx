@@ -72,7 +72,7 @@ const ChatScreen = () => {
 
         <View style={styles.titleCol}>
           <Text style={styles.title} numberOfLines={1}>
-            {job?.customerName ?? 'Job chat'}
+            {job?.title || job?.customerName || 'Job chat'}
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
             <Text style={styles.timer}>{elapsed}</Text>

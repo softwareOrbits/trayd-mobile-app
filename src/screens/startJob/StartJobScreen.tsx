@@ -149,6 +149,7 @@ const StartJobScreen = () => {
   const [search, setSearch] = useState('');
   const [ddOpen, setDdOpen] = useState(false);
   const [jobType, setJobType] = useState<JobType>('standard');
+  const [title, setTitle] = useState('');
   const [crew, setCrew] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoAsset[]>([]);
   const preview = useFilePreview();
@@ -421,6 +422,7 @@ const StartJobScreen = () => {
     const memberIds = crewMemberIds();
     try {
       const jobId = await startJob({
+        title: title.trim() || null,
         customerId: customerId ?? undefined,
         newCustomer: newCustomer ?? undefined,
         jobType,
@@ -453,6 +455,7 @@ const StartJobScreen = () => {
       try {
         const me = roster.find(r => r.isSelf);
         const { jobId, job } = await queueOfflineJob({
+          title: title.trim() || null,
           customerId: customerId ?? undefined,
           newCustomer: newCustomer ?? undefined,
           customerName: picked?.name ?? 'Customer',
@@ -490,6 +493,7 @@ const StartJobScreen = () => {
     const scheduled = effectiveWhen === 'schedule' ? date : null;
     try {
       const jobId = await scheduleJob({
+        title: title.trim() || null,
         customerId: customerId ?? undefined,
         newCustomer: newCustomer ?? undefined,
         jobType,
@@ -900,11 +904,16 @@ const StartJobScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {label(
-          mode === 'new' && !hasCustomer ? 'New customer' : 'Customer',
-          undefined,
-          true,
-        )}
+        {label('Job title', 'optional', true)}
+        <Input
+          placeholder="e.g. Boiler replacement"
+          value={title}
+          onChangeText={setTitle}
+          maxLength={120}
+          returnKeyType="done"
+        />
+
+        {label(mode === 'new' && !hasCustomer ? 'New customer' : 'Customer')}
         {customerSection}
 
         {label('Job type')}
