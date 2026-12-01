@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { supabase } from './supabase';
 import { offlineRead } from './readCache';
 import { getMyMemberRef } from './member';
@@ -100,11 +102,39 @@ export async function fetchPickerVans(): Promise<PickerVan[]> {
   });
 }
 
-export async function requestVan(note: string): Promise<void> {
+export type VanRequest = { sentAt: string; note: string | null };
+
+export const VAN_REQUEST_GAP_MS = 24 * 60 * 60 * 1000;
+
+const vanRequestKey = (memberId: string) => `fleet:vanrequest:v1:${memberId}`;
+
+export async function getMyVanRequest(): Promise<VanRequest | null> {
+  try {
+    const me = await getMyMemberRef();
+    const raw = await AsyncStorage.getItem(vanRequestKey(me.id));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VanRequest;
+    return parsed?.sentAt ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearMyVanRequest(): Promise<void> {
+  try {
+    const me = await getMyMemberRef();
+    await AsyncStorage.removeItem(vanRequestKey(me.id));
+  } catch {
+    return;
+  }
+}
+
+export async function requestVan(note: string): Promise<VanRequest> {
   const me = await getMyMemberRef();
+  const clean = note.trim() || null;
   const { error } = await supabase.rpc('fleet_request_van', {
     p_business_id: me.businessId,
-    p_note: note.trim() || null,
+    p_note: clean,
   });
   if (error) {
     if (/not_a_member|no_business|42501|28000/.test(`${error.code ?? ''} ${error.message}`)) {
@@ -112,6 +142,9 @@ export async function requestVan(note: string): Promise<void> {
     }
     throw new Error('Could not send the request.');
   }
+  const request: VanRequest = { sentAt: new Date().toISOString(), note: clean };
+  await AsyncStorage.setItem(vanRequestKey(me.id), JSON.stringify(request)).catch(() => undefined);
+  return request;
 }
 
 export async function fetchOwnerFirstName(): Promise<string | null> {

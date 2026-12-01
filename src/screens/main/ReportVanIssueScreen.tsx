@@ -11,17 +11,16 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import {
+  useNavigation,
+  useRoute,
+  type RouteProp,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import Toast from 'react-native-toast-message';
 
-import {
-  Button,
-  FilePreview,
-  InfoCard,
-  useFilePreview,
-} from '@/components/ui';
+import { Button, FilePreview, InfoCard, useFilePreview } from '@/components/ui';
 import {
   fetchOwnerFirstName,
   fetchPickerVans,
@@ -81,15 +80,13 @@ const ReportVanIssueScreen = () => {
         if (!active) return;
         setMyMemberId(me?.id ?? null);
         setVans(list);
-        const mine = me ? list.find(v => v.assignedDriver === me.id) : undefined;
+        const mine = me
+          ? list.find(v => v.assignedDriver === me.id)
+          : undefined;
         setSelectedId(current => {
           const keep =
             current && list.some(v => v.id === current) ? current : null;
-          return (
-            keep ??
-            mine?.id ??
-            (list.length === 1 ? list[0].id : null)
-          );
+          return keep ?? mine?.id ?? (list.length === 1 ? list[0].id : null);
         });
       })
       .catch(() => active && setLoadFailed(true))
@@ -248,9 +245,11 @@ const ReportVanIssueScreen = () => {
               {vanMeta ? <Text style={styles.pillMeta}>{vanMeta}</Text> : null}
             </>
           ) : vanLoaded ? (
-            <Text style={styles.pillMeta}>Choose a van</Text>
+            <Text style={styles.pillPlaceholder}>Choose a van</Text>
           ) : (
-            <ActivityIndicator size="small" color={colors.secondary} />
+            <View style={styles.pillFill}>
+              <ActivityIndicator size="small" color={colors.secondary} />
+            </View>
           )}
           {canChooseVan ? (
             <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
@@ -419,11 +418,19 @@ const ReportVanIssueScreen = () => {
                       setVanSheet(false);
                     }}
                   >
-                    <Text style={[styles.sheetRowText, on && styles.sheetRowActive]}>
-                      {detail ? `${v.registration} · ${detail}` : v.registration}
+                    <Text
+                      style={[styles.sheetRowText, on && styles.sheetRowActive]}
+                    >
+                      {detail
+                        ? `${v.registration} · ${detail}`
+                        : v.registration}
                     </Text>
                     {on ? (
-                      <Ionicons name="checkmark" size={18} color={colors.primary} />
+                      <Ionicons
+                        name="checkmark"
+                        size={18}
+                        color={colors.primary}
+                      />
                     ) : null}
                   </Pressable>
                 );

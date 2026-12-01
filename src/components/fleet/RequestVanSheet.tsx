@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppToast, Button } from '@/components/ui';
-import { requestVan } from '@/services/fleet';
+import { requestVan, type VanRequest } from '@/services/fleet';
 import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -21,9 +21,10 @@ import { makeReportVanIssueStyles } from '@/styles/reportVanIssue.styles';
 type Props = {
   visible: boolean;
   onClose: () => void;
+  onSent: (request: VanRequest) => void;
 };
 
-export const RequestVanSheet = ({ visible, onClose }: Props) => {
+export const RequestVanSheet = ({ visible, onClose, onSent }: Props) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeReportVanIssueStyles);
   const insets = useSafeAreaInsets();
@@ -38,8 +39,9 @@ export const RequestVanSheet = ({ visible, onClose }: Props) => {
   const send = async () => {
     setSending(true);
     try {
-      await requestVan(note);
+      const request = await requestVan(note);
       setNote('');
+      onSent(request);
       onClose();
       toastSuccess('Request sent to your manager');
     } catch (e) {
