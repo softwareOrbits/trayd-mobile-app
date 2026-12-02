@@ -8,8 +8,6 @@ export { default as TextLink } from './TextLink';
 export { default as Stepper } from './Stepper';
 export { default as Tabs } from './Tabs';
 export { default as BottomNav, useBottomNavHeight } from './BottomNav';
-export { default as FloatingActionButton } from './FloatingActionButton';
-export { default as AskTraydFab } from './AskTraydFab';
 export { default as ComingSoon } from './ComingSoon';
 export { default as AppToast } from './AppToast';
 export { toastConfig, type TraydToastProps } from './toastConfig';

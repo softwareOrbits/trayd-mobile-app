@@ -5,7 +5,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 
-import { AskTraydFab, Button, InfoCard, useBottomNavHeight } from '@/components/ui';
+import { Button, InfoCard, useBottomNavHeight } from '@/components/ui';
 import { VanLogPanel } from '@/components/fleet/VanLogPanel';
 import { RequestVanSheet } from '@/components/fleet/RequestVanSheet';
 import {
@@ -36,7 +36,7 @@ const FleetScreen = () => {
   const navHeight = useBottomNavHeight();
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const { collapsed, onScroll } = useCollapsibleOnScroll();
+  const { onScroll } = useCollapsibleOnScroll();
   const isOwner = useAppSelector(s => s.auth.isOwner);
 
   const [loading, setLoading] = useState(true);
@@ -204,7 +204,6 @@ const FleetScreen = () => {
             />
           ) : null}
         </ScrollView>
-        <AskTraydFab collapsed={collapsed} />
         <RequestVanSheet
           visible={requestOpen}
           onClose={() => setRequestOpen(false)}
@@ -236,7 +235,6 @@ const FleetScreen = () => {
         onScroll={onScroll}
         refreshControl={refreshControl}
       />
-      <AskTraydFab collapsed={collapsed} />
     </View>
   );
 };

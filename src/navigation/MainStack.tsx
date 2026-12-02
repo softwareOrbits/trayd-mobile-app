@@ -31,6 +31,7 @@ import CertificationsScreen from '@/screens/main/CertificationsScreen';
 import CertificationDetailScreen from '@/screens/main/CertificationDetailScreen';
 import AddCertificationScreen from '@/screens/main/AddCertificationScreen';
 import EditCertificationScreen from '@/screens/main/EditCertificationScreen';
+import UnscheduledScreen from '@/screens/main/UnscheduledScreen';
 
 const Stack = createNativeStackNavigator<MainStackParamList>();
 
@@ -47,6 +48,7 @@ const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
     />
     <Stack.Screen name="JobChat" component={ChatScreen} />
     <Stack.Screen name="AskTrayd" component={AskTraydScreen} />
+    <Stack.Screen name="Unscheduled" component={UnscheduledScreen} />
     <Stack.Screen
       name="StartJob"
       component={StartJobScreen}

@@ -70,7 +70,7 @@ import {
   diffLabelFor,
   fmtHoursMin,
 } from '@/components/wrapUp/helpers';
-import type { JobDetail, JobTabKey, MainStackParamList } from '@/types';
+import type { JobDetail, MainStackParamList } from '@/types';
 
 const TOTAL = WRAP_UP_TOTAL;
 
@@ -83,12 +83,12 @@ const WrapUpJobScreen = () => {
   const dispatch = useAppDispatch();
   const isOwner = useAppSelector(s => s.auth.isOwner);
 
-  const resetToJobsTab = useCallback(
-    (initialTab: JobTabKey) =>
+  const resetToCalendar = useCallback(
+    () =>
       navigation.reset({
         index: 0,
         routes: [
-          { name: 'Tabs', params: { screen: 'Jobs', params: { initialTab } } },
+          { name: 'Tabs', params: { screen: 'Calendar' } },
         ],
       }),
     [navigation],
@@ -134,11 +134,11 @@ const WrapUpJobScreen = () => {
   useEffect(() => {
     if (!result) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      resetToJobsTab('done');
+      resetToCalendar();
       return true;
     });
     return () => sub.remove();
-  }, [result, resetToJobsTab]);
+  }, [result, resetToCalendar]);
 
   // Step 1 — start & finish times
   const [startDate, setStartDate] = useState<Date | null>(null);
@@ -694,7 +694,7 @@ const WrapUpJobScreen = () => {
       dispatch(patchJobStatus({ id: params.jobId, status: 'paused' }));
       dispatch(fetchJobs());
       toastSuccess('Paused. See you tomorrow.');
-      resetToJobsTab('resume');
+      resetToCalendar();
     } catch (e) {
       if (isNetworkError(e)) {
         await enqueueAction({
@@ -712,7 +712,7 @@ const WrapUpJobScreen = () => {
           });
         }
         Toast.show({ type: 'info', text1: 'Saved offline. It will sync.' });
-        resetToJobsTab('resume');
+        resetToCalendar();
       } else if (isAccessRevoked(e)) {
         dispatch(signOut());
       } else {
@@ -740,7 +740,7 @@ const WrapUpJobScreen = () => {
       <View style={styles.flex}>
         <JobHeader
           title=""
-          onBack={() => resetToJobsTab('done')}
+          onBack={() => resetToCalendar()}
           right={<Text style={styles.resultLogo}>TRAYD</Text>}
         />
 
@@ -793,7 +793,7 @@ const WrapUpJobScreen = () => {
           <Button
             label="Back to jobs"
             fullWidth
-            onPress={() => resetToJobsTab('done')}
+            onPress={() => resetToCalendar()}
           />
           {success ? (
             <Pressable

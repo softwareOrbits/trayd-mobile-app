@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { ScrollView, StatusBar, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { AskTraydFab, useBottomNavHeight } from '@/components/ui';
+import { useBottomNavHeight } from '@/components/ui';
 import {
   DashboardProvider,
   DashboardHeader,
@@ -31,7 +31,7 @@ const DashboardBody = () => {
   const navHeight = useBottomNavHeight();
   const dispatch = useAppDispatch();
   const { reload } = useDashboard();
-  const { collapsed, onScroll } = useCollapsibleOnScroll();
+  const { onScroll } = useCollapsibleOnScroll();
   const refreshControl = usePullRefresh(() =>
     Promise.all([dispatch(fetchJobs()), reload()]),
   );
@@ -72,7 +72,6 @@ const DashboardBody = () => {
           )}
         </View>
       </ScrollView>
-      <AskTraydFab collapsed={collapsed} />
     </View>
   );
 };

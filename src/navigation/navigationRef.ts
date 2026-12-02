@@ -11,7 +11,7 @@ let pendingTarget: NotificationTarget | undefined;
 
 const openLeaveTab = () => navigationRef.navigate('Tabs', { screen: 'Leave' });
 
-const openJobsTab = () => navigationRef.navigate('Tabs', { screen: 'Jobs' });
+const openCalendarTab = () => navigationRef.navigate('Tabs', { screen: 'Calendar' });
 
 function openDayStart(): void {
   fetchFirstJobIdToday()
@@ -24,7 +24,7 @@ function openDayStart(): void {
         navigationRef.navigate('StartJob', { intent: 'start' });
       }
     })
-    .catch(openJobsTab);
+    .catch(openCalendarTab);
 }
 
 function openLeaveRequest(leaveId: string): void {
@@ -57,7 +57,7 @@ export function openNotificationTarget(target: NotificationTarget): void {
     } else if (target?.screen === 'Certifications') {
       navigationRef.navigate('Certifications');
     } else if (target?.screen === 'Jobs') {
-      openJobsTab();
+      openCalendarTab();
     } else if (target?.screen === 'Fleet') {
       navigationRef.navigate('Tabs', { screen: 'Fleet' });
     } else if (target?.screen === 'Home') {

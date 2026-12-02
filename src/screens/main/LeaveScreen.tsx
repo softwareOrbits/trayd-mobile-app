@@ -14,7 +14,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 
 import {
-  AskTraydFab,
   ErrorBoundary,
   ListFooterLoader,
   useBottomNavHeight,
@@ -42,7 +41,7 @@ const LeaveScreenInner = () => {
   const navHeight = useBottomNavHeight();
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const { collapsed, onScroll } = useCollapsibleOnScroll();
+  const { onScroll } = useCollapsibleOnScroll();
 
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -221,7 +220,6 @@ const LeaveScreenInner = () => {
           <ListFooterLoader visible={loadingMore} />
         </View>
       </ScrollView>
-      <AskTraydFab collapsed={collapsed} />
     </View>
   );
 };

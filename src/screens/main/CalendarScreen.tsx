@@ -1,68 +1,68 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import {
+  useNavigation,
+  useRoute,
+  type RouteProp,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 
+import { useBottomNavHeight } from '@/components/ui';
 import {
-  AskTraydFab,
-  CalendarModal,
-  StatusPill,
-  useBottomNavHeight,
-} from '@/components/ui';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { fetchJobs } from '@/store/jobsSlice';
-import { fetchLeaveRequests } from '@/services/leave';
-import { fetchTasks } from '@/services/tasks';
-import { isOverdue, vehicleLabel } from '@/components/tasks/tasks.helpers';
+  CalendarJobCard,
+  CalendarSection,
+  CalendarTaskRow,
+  useCalendarData,
+} from '@/components/calendar';
+import {
+  WEEKDAYS,
+  addDays,
+  addMonths,
+  byStartTime,
+  calendarHeading,
+  isWeekend,
+  leaveByDay,
+  leaveRange,
+  monthWeeks,
+  parseKey,
+  weekKeys,
+  type CalendarMode,
+} from '@/components/calendar/calendar.helpers';
 import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { useCollapsibleOnScroll } from '@/utils/useCollapsibleOnScroll';
 import { usePullRefresh } from '@/utils/usePullRefresh';
-import { WEEK_LETTERS } from '@/utils/constants';
-import { fmtDMY, fmtWeekdayDMY, timeOf } from '@/utils/datetime';
-import { dateKey } from '@/components/jobs/jobsScreen.helpers';
+import { dateKey } from '@/utils/datetime';
 import { makeCalendarStyles } from '@/styles/calendar.styles';
 import {
-  JOB_TYPE_LABEL,
-  LEAVE_TYPE_LABEL_LONG,
   STATUS_GROUP,
   type Job,
-  type JobStatus,
   type LeaveRequest,
   type MainStackParamList,
+  type MainTabParamList,
   type Task,
 } from '@/types';
 
-const mondayOf = (base: Date) => {
-  const d = new Date(base);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d;
+const groupBy = <T,>(items: T[], keyOf: (item: T) => string | null) => {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!key) continue;
+    const bucket = map.get(key) ?? [];
+    bucket.push(item);
+    map.set(key, bucket);
+  }
+  return map;
 };
 
-const STATUS_WORD: Record<JobStatus, string> = {
-  scheduled: 'scheduled',
-  active: 'running',
-  paused: 'suspended',
-  awaiting_review: 'awaiting review',
-  approved: 'approved',
-  downloaded: 'downloaded',
-  paid: 'paid',
-  cancelled: 'cancelled',
-};
-
-const dayTitle = (key: string, todayKey: string) => {
-  const formatted = fmtWeekdayDMY(key);
-  return key === todayKey ? `Today · ${formatted}` : formatted;
-};
-
-const groupLabel = (key: string) => fmtWeekdayDMY(key).toUpperCase();
-
-const filterLabel = (key: string) => {
-  return fmtDMY(key);
-};
+const longDay = (key: string) =>
+  parseKey(key).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
 
 const CalendarScreen = () => {
   const { colors } = useTheme();
@@ -71,466 +71,331 @@ const CalendarScreen = () => {
   const navHeight = useBottomNavHeight();
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const dispatch = useAppDispatch();
-  const jobs = useAppSelector(s => s.jobs.items);
-  const { collapsed, onScroll } = useCollapsibleOnScroll();
+  const route = useRoute<RouteProp<MainTabParamList, 'Calendar'>>();
+  const { onScroll } = useCollapsibleOnScroll();
+  const { jobs, tasks, leaves, undatedJobs, undatedTasks, reload } =
+    useCalendarData();
 
-  const todayKey = dateKey(new Date());
-  const [mode, setMode] = useState<'day' | 'past'>('day');
-  const [selected, setSelected] = useState(todayKey);
-  const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
-  const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [fromDate, setFromDate] = useState<string | null>(null);
-  const [toDate, setToDate] = useState<string | null>(null);
-  const [picker, setPicker] = useState<'from' | 'to' | null>(null);
+  const today = dateKey(new Date());
+  const [mode, setMode] = useState<CalendarMode>('month');
+  const [selected, setSelected] = useState(today);
 
-  useFocusEffect(
-    useCallback(() => {
-      dispatch(fetchJobs());
-    }, [dispatch]),
-  );
-
-  const loadLeaves = useCallback(
-    (isActive: () => boolean = () => true) =>
-      fetchLeaveRequests()
-        .then(rows => {
-          if (!isActive()) return;
-          setLeaves(
-            rows.filter(r => r.status === 'approved' || r.status === 'pending'),
-          );
-        })
-        .catch(() => {}),
-    [],
-  );
-
-  const loadTasks = useCallback(
-    (isActive: () => boolean = () => true) =>
-      fetchTasks()
-        .then(rows => isActive() && setTasks(rows))
-        .catch(() => {}),
-    [],
-  );
-
+  const routeDate = route.params?.date;
   useEffect(() => {
-    let active = true;
-    loadLeaves(() => active);
-    return () => {
-      active = false;
-    };
-  }, [loadLeaves]);
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      loadTasks(() => active);
-      return () => {
-        active = false;
-      };
-    }, [loadTasks]),
-  );
-
-  const refreshControl = usePullRefresh(() =>
-    Promise.all([dispatch(fetchJobs()), loadLeaves(), loadTasks()]),
-  );
-
-  const tasksByDay = useMemo(() => {
-    const map = new Map<string, Task[]>();
-    for (const task of tasks) {
-      if (!task.deadlineDate) continue;
-      const bucket = map.get(task.deadlineDate) ?? [];
-      bucket.push(task);
-      map.set(task.deadlineDate, bucket);
+    if (routeDate) {
+      setSelected(routeDate);
+      setMode('month');
     }
-    return map;
-  }, [tasks]);
+  }, [routeDate]);
 
-  const jobsByDay = useMemo(() => {
-    const map = new Map<string, Job[]>();
-    for (const job of jobs) {
-      if (!job.scheduledDate) continue;
-      const bucket = map.get(job.scheduledDate) ?? [];
-      bucket.push(job);
-      map.set(job.scheduledDate, bucket);
-    }
-    return map;
-  }, [jobs]);
+  const refreshControl = usePullRefresh(reload);
 
-  const unscheduledJobs = useMemo(
+  const jobsByDay = useMemo(
     () =>
-      jobs.filter(job => {
-        if (job.scheduledDate) return false;
-        const group = STATUS_GROUP[job.status];
-        return group === 'upcoming' || group === 'live' || group === 'paused';
-      }),
+      groupBy(
+        jobs.filter(j => STATUS_GROUP[j.status] != null),
+        j => j.scheduledDate,
+      ),
     [jobs],
   );
-
-  const unscheduledTasks = useMemo(
-    () => tasks.filter(t => !t.deadlineDate && t.status !== 'complete'),
+  const tasksByDay = useMemo(
+    () => groupBy(tasks, t => t.deadlineDate),
     [tasks],
   );
+  const leaveDays = useMemo(() => leaveByDay(leaves), [leaves]);
+  const todayOnLeave = leaveDays.has(today);
+  const unscheduledCount = undatedJobs.length + undatedTasks.length;
 
-  const unscheduledCount = unscheduledJobs.length + unscheduledTasks.length;
+  const week = useMemo(() => weekKeys(selected), [selected]);
+  const visibleDays = useMemo(
+    () => new Set(mode === 'week' ? week : [selected]),
+    [mode, week, selected],
+  );
 
-  const leavesByDay = useMemo(() => {
-    const map = new Map<string, LeaveRequest[]>();
-    for (const leave of leaves) {
-      const cursor = new Date(`${leave.startDate}T00:00:00`);
-      const end = new Date(`${leave.endDate}T00:00:00`);
-      for (; cursor <= end; cursor.setDate(cursor.getDate() + 1)) {
-        const dow = cursor.getDay();
-        if (dow === 0 || dow === 6) continue;
-        const key = dateKey(cursor);
-        const bucket = map.get(key) ?? [];
-        bucket.push(leave);
-        map.set(key, bucket);
-      }
+  const inProgress = useMemo(
+    () =>
+      jobs.filter(
+        j =>
+          (j.status === 'active' ||
+            (j.status === 'paused' && j.scheduledDate)) &&
+          !(j.scheduledDate && visibleDays.has(j.scheduledDate)),
+      ),
+    [jobs, visibleDays],
+  );
+
+  const openJob = (job: Job) =>
+    navigation.navigate('JobDetail', { jobId: job.id });
+  const openTask = (task: Task) =>
+    navigation.navigate('TaskDetail', { taskId: task.id });
+  const openLeave = (leave: LeaveRequest) =>
+    navigation.navigate('LeaveRequestDetail', { request: leave });
+
+  const actionFor = (job: Job) => {
+    if (todayOnLeave) return null;
+    if (job.status === 'scheduled') {
+      return { label: 'Start job', onPress: () => openJob(job) };
     }
-    return map;
-  }, [leaves]);
-
-  const weekDays = useMemo(
-    () =>
-      Array.from({ length: 7 }, (_, i) => {
-        const d = new Date(weekStart);
-        d.setDate(weekStart.getDate() + i);
-        return dateKey(d);
-      }),
-    [weekStart],
-  );
-
-  const monthLabel = new Date(`${weekDays[3]}T00:00:00`)
-    .toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
-    .toUpperCase();
-
-  const shiftWeek = (dir: number) =>
-    setWeekStart(prev => {
-      const d = new Date(prev);
-      d.setDate(prev.getDate() + dir * 7);
-      return d;
-    });
-
-  const dayJobs = useMemo(
-    () =>
-      (jobsByDay.get(selected) ?? [])
-        .slice()
-        .sort((a, b) =>
-          (a.scheduledStartTime ?? '').localeCompare(b.scheduledStartTime ?? ''),
-        ),
-    [jobsByDay, selected],
-  );
-  const dayLeaves = leavesByDay.get(selected) ?? [];
-  const dayTasks = useMemo(
-    () =>
-      (tasksByDay.get(selected) ?? [])
-        .slice()
-        .sort((a, b) =>
-          (a.deadlineTime ?? '').localeCompare(b.deadlineTime ?? ''),
-        ),
-    [tasksByDay, selected],
-  );
-  const isEmpty =
-    dayJobs.length === 0 && dayLeaves.length === 0 && dayTasks.length === 0;
-
-  /**
-   * Everything dated before today — jobs and tasks, all statuses alike —
-   * newest first, grouped by date. No status filter: this is the full history,
-   * narrowed only by the From/To dates when the user sets them.
-   */
-  const pastSections = useMemo(() => {
-    const inRange = (date: string | null): date is string =>
-      date != null &&
-      date < todayKey &&
-      (fromDate == null || date >= fromDate) &&
-      (toDate == null || date <= toDate);
-
-    const map = new Map<string, { jobs: Job[]; tasks: Task[] }>();
-    const bucket = (key: string) => {
-      let entry = map.get(key);
-      if (!entry) {
-        entry = { jobs: [], tasks: [] };
-        map.set(key, entry);
-      }
-      return entry;
-    };
-
-    jobs
-      .filter(j => inRange(j.scheduledDate))
-      .sort((a, b) =>
-        (b.scheduledStartTime ?? '').localeCompare(a.scheduledStartTime ?? ''),
-      )
-      .forEach(j => bucket(j.scheduledDate as string).jobs.push(j));
-
-    tasks
-      .filter(t => inRange(t.deadlineDate))
-      .sort((a, b) =>
-        (b.deadlineTime ?? '').localeCompare(a.deadlineTime ?? ''),
-      )
-      .forEach(t => bucket(t.deadlineDate as string).tasks.push(t));
-
-    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  }, [jobs, tasks, todayKey, fromDate, toDate]);
-
-  const pastCount = pastSections.reduce(
-    (s, [, entry]) => s + entry.jobs.length + entry.tasks.length,
-    0,
-  );
-  const filtered = fromDate != null || toDate != null;
-
-  const pickDate = (key: string) => {
-    if (picker === 'from') {
-      setFromDate(key);
-      if (toDate != null && key > toDate) setToDate(null);
-    } else if (picker === 'to') {
-      setToDate(key);
-      if (fromDate != null && key < fromDate) setFromDate(null);
+    if (job.status === 'paused') {
+      return { label: 'Resume job', onPress: () => openJob(job) };
     }
+    return null;
   };
 
-  const clearFilter = () => {
-    setFromDate(null);
-    setToDate(null);
-  };
+  const step = (dir: number) =>
+    setSelected(prev =>
+      mode === 'month' ? addMonths(prev, dir) : addDays(prev, dir * 7),
+    );
 
-  const jobBadge = (status: Job['status']) => {
-    if (status === 'cancelled')
-      return { label: 'CANCELLED', bg: colors.surfaceMuted, fg: colors.textMuted, accent: colors.placeholder };
-    const group = STATUS_GROUP[status];
-    if (group === 'live')
-      return { label: 'LIVE', bg: colors.primary, fg: colors.onPrimary, accent: colors.primary };
-    if (group === 'paused')
-      return { label: 'SUSPENDED', bg: colors.warningBg, fg: colors.warning, accent: colors.warning };
-    if (group === 'done')
-      return { label: 'DONE', bg: colors.surfaceMuted, fg: colors.green, accent: colors.green };
-    return { label: 'NEXT', bg: colors.secondary, fg: colors.white, accent: colors.secondary };
-  };
+  const dayJobs = (key: string) =>
+    (jobsByDay.get(key) ?? []).slice().sort(byStartTime);
+  const dayTasks = (key: string) =>
+    (tasksByDay.get(key) ?? [])
+      .slice()
+      .sort((a, b) =>
+        (a.deadlineTime ?? '').localeCompare(b.deadlineTime ?? ''),
+      );
 
-  const renderJobRow = (job: Job, index: number) => {
-    const badge =
-      !job.scheduledDate && STATUS_GROUP[job.status] === 'upcoming'
-        ? {
-            label: 'UNSCHEDULED',
-            bg: colors.warningBg,
-            fg: colors.warning,
-            accent: colors.warning,
-          }
-        : jobBadge(job.status);
-    const name = job.title || job.customerName || JOB_TYPE_LABEL[job.jobType];
-    const sub = [
-      job.title ? job.customerName : null,
-      JOB_TYPE_LABEL[job.jobType],
-      STATUS_WORD[job.status],
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const eircode = job.customerEircode?.trim() || null;
-    const time = timeOf(job.scheduledStartTime);
+  const renderCell = (key: string, inWeek: boolean, index: number) => {
+    const on = key === selected;
+    const leave = leaveDays.has(key);
+    const weekend = isWeekend(key);
+    const hasJobs = !leave && (jobsByDay.get(key)?.length ?? 0) > 0;
+    const isToday = key === today;
+    const count = jobsByDay.get(key)?.length ?? 0;
     return (
-      <Fragment key={job.id}>
-        {index > 0 ? <View style={styles.jobDivider} /> : null}
-        <Pressable
-          style={styles.jobRow}
-          onPress={() => navigation.navigate('JobDetail', { jobId: job.id })}
+      <Pressable
+        key={key}
+        onPress={() => setSelected(key)}
+        style={[
+          styles.cell,
+          inWeek && styles.cellWeek,
+          weekend && styles.cellWeekend,
+          leave && styles.cellLeave,
+          leave && weekend && styles.cellLeaveWeekend,
+          on && (leave ? styles.cellSelectedLeave : styles.cellSelected),
+        ]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: on }}
+        accessibilityLabel={`${longDay(key)}, ${
+          leave ? 'approved leave' : `${count} ${count === 1 ? 'job' : 'jobs'}`
+        }${isToday ? ', today' : ''}`}
+      >
+        {inWeek ? (
+          <Text style={[styles.cellLetter, on && styles.cellLetterOn]}>
+            {WEEKDAYS[index].slice(0, 1)}
+          </Text>
+        ) : null}
+        <Text
+          style={[
+            styles.cellNum,
+            weekend && !leave && styles.cellNumMuted,
+            on && styles.cellNumOn,
+            isToday && styles.cellNumToday,
+          ]}
         >
-          <View style={[styles.jobAccentBar, { backgroundColor: badge.accent }]} />
-          <View style={styles.jobRowContent}>
-            <View style={styles.jobTimeCol}>
-              {time ? <Text style={styles.jobTime}>{time}</Text> : null}
-              {eircode ? (
-                <Text style={styles.jobEircode} numberOfLines={1}>
-                  {eircode}
-                </Text>
-              ) : null}
-              <StatusPill label={badge.label} bg={badge.bg} fg={badge.fg} />
-            </View>
-            <View style={styles.rowBody}>
-              <Text style={styles.jobTitle} numberOfLines={1}>
-                {name}
-              </Text>
-              <Text style={styles.rowSub} numberOfLines={1}>
-                {sub}
-              </Text>
-            </View>
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={colors.placeholder}
-            />
-          </View>
-        </Pressable>
-      </Fragment>
+          {parseKey(key).getDate()}
+        </Text>
+        <View
+          style={hasJobs ? [styles.dot, on && styles.dotOn] : styles.dotGap}
+        />
+      </Pressable>
     );
   };
 
-  const taskBadge = (task: Task) => {
-    if (task.status === 'complete')
-      return { label: 'DONE', bg: colors.surfaceMuted, fg: colors.green, accent: colors.green };
-    if (isOverdue(task))
-      return { label: 'OVERDUE', bg: colors.errorBg, fg: colors.error, accent: colors.error };
-    if (task.status === 'in_progress')
-      return { label: 'LIVE', bg: colors.primary, fg: colors.onPrimary, accent: colors.primary };
-    if (!task.deadlineDate)
-      return { label: 'UNSCHEDULED', bg: colors.warningBg, fg: colors.warning, accent: colors.warning };
-    return { label: 'TASK', bg: colors.secondary, fg: colors.white, accent: colors.secondary };
-  };
+  const renderLeaveNotice = (leave: LeaveRequest) => (
+    <Pressable
+      key={leave.id}
+      style={({ pressed }) => [styles.leaveNotice, pressed && styles.pressed]}
+      onPress={() => openLeave(leave)}
+      accessibilityRole="button"
+    >
+      <View style={styles.leaveIcon}>
+        <Ionicons name="sunny-outline" size={20} color={colors.secondary} />
+      </View>
+      <View style={styles.leaveBody}>
+        <Text style={styles.leaveTitle}>
+          You’re on leave during this period
+        </Text>
+        <Text style={styles.leaveMeta}>{leaveRange(leave)}</Text>
+        <View style={styles.leaveState}>
+          <Text style={styles.leaveStateText}>Approved</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
 
-  const renderTaskRow = (task: Task, index: number) => {
-    const badge = taskBadge(task);
-    const fleet = vehicleLabel(task);
-    const eircode = task.eircode?.trim() || null;
-    const sub = task.description?.trim() || `Assigned by ${task.creator?.name ?? 'your team'}`;
-    return (
-      <Fragment key={task.id}>
-        {index > 0 ? <View style={styles.jobDivider} /> : null}
-        <Pressable
-          style={styles.jobRow}
-          onPress={() => navigation.navigate('TaskDetail', { taskId: task.id })}
-        >
-          <View style={[styles.jobAccentBar, { backgroundColor: badge.accent }]} />
-          <View style={styles.jobRowContent}>
-            <View style={styles.jobTimeCol}>
-              {eircode ? (
-                <Text style={styles.jobEircode} numberOfLines={1}>
-                  {eircode}
-                </Text>
-              ) : null}
-              <StatusPill label={badge.label} bg={badge.bg} fg={badge.fg} />
-            </View>
-            <View style={styles.rowBody}>
-              <View style={styles.taskTitleRow}>
-                <Text style={styles.jobTitle} numberOfLines={1}>
-                  {task.title}
-                </Text>
-                {fleet ? (
-                  <View style={styles.taskFleetChip}>
-                    <Ionicons name="car-outline" size={11} color={colors.textMuted} />
-                    <Text style={styles.taskFleetText}>FLEET</Text>
+  const renderWeekSchedule = () => (
+    <View style={styles.weekSchedule}>
+      {week.map((key, i) => {
+        const on = key === selected;
+        const leave = leaveDays.get(key);
+        const jobsOn = dayJobs(key);
+        const tasksOn = dayTasks(key);
+        return (
+          <View
+            key={key}
+            style={[
+              styles.weekday,
+              on && styles.weekdaySelected,
+              i === week.length - 1 && styles.weekdayLast,
+            ]}
+          >
+            <Pressable
+              style={[styles.weekdayBtn, on && styles.weekdayBtnOn]}
+              onPress={() => setSelected(key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={longDay(key)}
+            >
+              <Text style={styles.weekdayName}>{WEEKDAYS[i]}</Text>
+              <Text style={styles.weekdayNum}>{parseKey(key).getDate()}</Text>
+            </Pressable>
+            <View style={styles.dayRows}>
+              {leave ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.weekLeave,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => openLeave(leave)}
+                  accessibilityRole="button"
+                >
+                  <Ionicons
+                    name="sunny-outline"
+                    size={18}
+                    color={colors.secondary}
+                  />
+                  <View style={styles.taskBody}>
+                    <Text style={styles.weekLeaveTitle}>
+                      You’re on leave during this period
+                    </Text>
+                    <Text style={styles.taskMeta}>{leaveRange(leave)}</Text>
                   </View>
-                ) : null}
-              </View>
-              <Text style={styles.rowSub} numberOfLines={1}>
-                {sub}
-              </Text>
+                  <View style={styles.leaveState}>
+                    <Text style={styles.leaveStateText}>Approved</Text>
+                  </View>
+                </Pressable>
+              ) : (
+                <>
+                  {jobsOn.length ? (
+                    <View style={styles.weekCard}>
+                      {jobsOn.map((job, j) => (
+                        <View key={job.id}>
+                          {j > 0 ? <View style={styles.divider} /> : null}
+                          <CalendarJobCard
+                            job={job}
+                            compact
+                            onOpen={() => openJob(job)}
+                            action={actionFor(job)}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={styles.weekEmpty}>No jobs</Text>
+                  )}
+                  {tasksOn.length ? (
+                    <View style={styles.weekCard}>
+                      {tasksOn.map((task, t) => (
+                        <View key={task.id}>
+                          {t > 0 ? <View style={styles.divider} /> : null}
+                          <CalendarTaskRow
+                            task={task}
+                            compact
+                            onPress={() => openTask(task)}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              )}
             </View>
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={colors.placeholder}
-            />
           </View>
-        </Pressable>
-      </Fragment>
+        );
+      })}
+    </View>
+  );
+
+  const renderAgenda = () => {
+    const leave = leaveDays.get(selected);
+    if (leave) {
+      return (
+        <CalendarSection title="Leave" icon="sunny-outline" count={1}>
+          {renderLeaveNotice(leave)}
+        </CalendarSection>
+      );
+    }
+    const jobsOn = dayJobs(selected);
+    const tasksOn = dayTasks(selected);
+    return (
+      <>
+        <CalendarSection
+          title="Jobs"
+          icon="construct"
+          count={jobsOn.length}
+          empty="No jobs on this date."
+        >
+          {jobsOn.map(job => (
+            <CalendarJobCard
+              key={job.id}
+              job={job}
+              onOpen={() => openJob(job)}
+              action={actionFor(job)}
+            />
+          ))}
+        </CalendarSection>
+        {tasksOn.length ? (
+          <CalendarSection
+            title="Tasks"
+            icon="checkbox-outline"
+            count={tasksOn.length}
+          >
+            {tasksOn.map(task => (
+              <CalendarTaskRow
+                key={task.id}
+                task={task}
+                onPress={() => openTask(task)}
+              />
+            ))}
+          </CalendarSection>
+        ) : null}
+      </>
     );
   };
 
   return (
     <View style={styles.flex}>
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <Text style={styles.eyebrow}>CALENDAR</Text>
-        <Text style={styles.title}>
-          {mode === 'day' ? dayTitle(selected, todayKey) : 'Previous work'}
-        </Text>
-
-        <View style={styles.segment}>
-          {(['day', 'past'] as const).map(key => {
-            const on = mode === key;
-            return (
-              <Pressable
-                key={key}
-                onPress={() => setMode(key)}
-                style={[styles.segmentBtn, on && styles.segmentBtnActive]}
-              >
-                <Text style={[styles.segmentText, on && styles.segmentTextActive]}>
-                  {key === 'day' ? 'Day' : 'Past'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {mode === 'past' ? (
-          <View style={styles.filterRow}>
-            {(['from', 'to'] as const).map(edge => {
-              const value = edge === 'from' ? fromDate : toDate;
-              return (
-                <Pressable
-                  key={edge}
-                  style={[styles.filterChip, value != null && styles.filterChipOn]}
-                  onPress={() => setPicker(edge)}
-                >
-                  <Ionicons
-                    name="calendar-outline"
-                    size={16}
-                    color={value != null ? colors.secondary : colors.placeholder}
-                  />
-                  <View>
-                    <Text style={styles.filterChipLabel}>
-                      {edge === 'from' ? 'FROM' : 'TO'}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.filterChipValue,
-                        value == null && styles.filterChipValueEmpty,
-                      ]}
-                    >
-                      {value != null ? filterLabel(value) : 'Any date'}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-            {filtered ? (
-              <Pressable
-                style={styles.filterClear}
-                onPress={clearFilter}
-                hitSlop={6}
-                accessibilityLabel="Clear date filter"
-              >
-                <Ionicons name="close" size={16} color={colors.text} />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
-        <>
-        <View style={styles.monthRow}>
-          <Text style={styles.monthLabel}>{monthLabel}</Text>
-          <View style={styles.weekNav}>
-            <Pressable style={styles.navBtn} onPress={() => shiftWeek(-1)} hitSlop={6}>
-              <Ionicons name="chevron-back" size={16} color={colors.text} />
+        <Text style={styles.kicker}>EMPLOYEE</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.title}>Calendar</Text>
+          <View style={styles.actions}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.newTask,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => navigation.navigate('AssignTask')}
+              accessibilityRole="button"
+            >
+              <Text style={styles.newTaskText}>New task</Text>
             </Pressable>
-            <Pressable style={styles.navBtn} onPress={() => shiftWeek(1)} hitSlop={6}>
-              <Ionicons name="chevron-forward" size={16} color={colors.text} />
+            <Pressable
+              style={({ pressed }) => [
+                styles.newJob,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => navigation.navigate('StartJob')}
+              accessibilityRole="button"
+            >
+              <View style={styles.newJobIcon}>
+                <Ionicons name="add" size={18} color={colors.white} />
+              </View>
+              <Text style={styles.newJobText}>New job</Text>
             </Pressable>
           </View>
         </View>
-
-        <View style={styles.weekStrip}>
-          {weekDays.map((key, i) => {
-            const on = key === selected;
-            const hasItems =
-              (jobsByDay.get(key)?.length ?? 0) > 0 ||
-              (leavesByDay.get(key)?.length ?? 0) > 0 ||
-              (tasksByDay.get(key)?.length ?? 0) > 0;
-            return (
-              <Pressable
-                key={key}
-                style={[styles.dayCell, on && styles.dayCellOn]}
-                onPress={() => setSelected(key)}
-              >
-                <Text style={[styles.dayLetter, on && styles.dayLetterOn]}>
-                  {WEEK_LETTERS[i]}
-                </Text>
-                <Text style={[styles.dayNum, on && styles.dayNumOn]}>
-                  {Number(key.slice(8))}
-                </Text>
-                <View style={hasItems ? styles.dot : styles.dotEmpty} />
-              </Pressable>
-            );
-          })}
-        </View>
-        </>
-        )}
       </View>
 
       <ScrollView
@@ -538,164 +403,138 @@ const CalendarScreen = () => {
         scrollEventThrottle={16}
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: navHeight + 24 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: navHeight + 24 },
+        ]}
       >
-        {mode === 'past' ? (
-          pastCount === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>
-                {filtered ? 'Nothing in those dates' : 'No previous work'}
-              </Text>
-              <Text style={styles.emptyText}>
-                {filtered
-                  ? 'Widen the range or clear the filter.'
-                  : 'Work dated before today will show up here.'}
-              </Text>
-            </View>
-          ) : (
-            pastSections.map(([key, entry]) => (
-              <Fragment key={key}>
-                <View style={styles.sectionHead}>
-                  <View style={styles.sectionDot} />
-                  <Text style={styles.sectionLabel}>{groupLabel(key)}</Text>
-                  <Text style={styles.sectionCount}>
-                    · {entry.jobs.length + entry.tasks.length}
+        <View style={styles.block}>
+          <View style={styles.calHead}>
+            <Text style={styles.calTitle} accessibilityLiveRegion="polite">
+              {calendarHeading(selected, mode)}
+            </Text>
+            <Pressable
+              style={styles.arrow}
+              onPress={() => step(-1)}
+              accessibilityRole="button"
+              accessibilityLabel={`Previous ${mode}`}
+            >
+              <Ionicons name="chevron-back" size={19} color={colors.white} />
+            </Pressable>
+            <Pressable
+              style={styles.arrow}
+              onPress={() => step(1)}
+              accessibilityRole="button"
+              accessibilityLabel={`Next ${mode}`}
+            >
+              <Ionicons name="chevron-forward" size={19} color={colors.white} />
+            </Pressable>
+            <Pressable
+              style={styles.todayBtn}
+              onPress={() => setSelected(today)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.todayText}>Today</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.scales}>
+            {(['month', 'week'] as const).map(key => {
+              const on = mode === key;
+              return (
+                <Pressable
+                  key={key}
+                  style={[styles.scale, on && styles.scaleOn]}
+                  onPress={() => setMode(key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Text style={[styles.scaleText, on && styles.scaleTextOn]}>
+                    {key === 'month' ? 'Month' : 'Week'}
                   </Text>
-                </View>
-                <View style={styles.card}>
-                  {entry.jobs.map(renderJobRow)}
-                  {entry.tasks.map((task, i) =>
-                    renderTaskRow(task, entry.jobs.length + i),
+                </Pressable>
+              );
+            })}
+            <Pressable
+              style={[styles.scale, styles.unscheduled]}
+              onPress={() => navigation.navigate('Unscheduled')}
+              accessibilityRole="button"
+              accessibilityLabel={`Unscheduled, ${unscheduledCount}`}
+            >
+              <Text style={[styles.scaleText, styles.unscheduledText]}>
+                Unscheduled
+              </Text>
+              <View style={styles.countBadge}>
+                <Text style={styles.countBadgeText}>{unscheduledCount}</Text>
+              </View>
+            </Pressable>
+          </View>
+
+          <View style={styles.dow}>
+            {WEEKDAYS.map(d => (
+              <Text key={d} style={styles.dowText}>
+                {d}
+              </Text>
+            ))}
+          </View>
+
+          <View style={styles.grid}>
+            {mode === 'month' ? (
+              monthWeeks(selected).map((row, r) => (
+                <View key={r} style={styles.gridRow}>
+                  {row.map((key, i) =>
+                    key ? (
+                      renderCell(key, false, i)
+                    ) : (
+                      <View key={`e${i}`} style={styles.cellEmpty} />
+                    ),
                   )}
                 </View>
-              </Fragment>
-            ))
-          )
-        ) : (
-          <>
-        {isEmpty ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>Nothing scheduled</Text>
-            <Text style={styles.emptyText}>You had a clear day.</Text>
+              ))
+            ) : (
+              <View style={styles.gridRow}>
+                {week.map((key, i) => renderCell(key, true, i))}
+              </View>
+            )}
           </View>
-        ) : null}
 
-        {dayJobs.length > 0 ? (
-          <>
-            <View style={styles.sectionHead}>
-              <View style={styles.sectionDot} />
-              <Text style={styles.sectionLabel}>JOBS</Text>
-              <Text style={styles.sectionCount}>· {dayJobs.length}</Text>
+          <View style={styles.legend}>
+            <View style={styles.legendItem}>
+              <View style={styles.legendLeave} />
+              <Text style={styles.legendText}>Approved leave</Text>
             </View>
-            <View style={styles.card}>{dayJobs.map(renderJobRow)}</View>
-          </>
-        ) : null}
+            <View style={styles.legendItem}>
+              <View style={styles.dot} />
+              <Text style={styles.legendText}>Days with jobs</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={styles.legendToday} />
+              <Text style={styles.legendText}>Today</Text>
+            </View>
+          </View>
 
-        {dayTasks.length > 0 ? (
-          <>
-            <View style={styles.sectionHead}>
-              <View
-                style={[styles.sectionDot, { backgroundColor: colors.primary }]}
+          {mode === 'week' ? renderWeekSchedule() : null}
+        </View>
+
+        {mode === 'month' ? renderAgenda() : null}
+
+        {inProgress.length ? (
+          <CalendarSection
+            title="In progress"
+            icon="play-circle-outline"
+            count={inProgress.length}
+          >
+            {inProgress.map(job => (
+              <CalendarJobCard
+                key={job.id}
+                job={job}
+                onOpen={() => openJob(job)}
+                action={actionFor(job)}
               />
-              <Text style={styles.sectionLabel}>TASKS</Text>
-              <Text style={styles.sectionCount}>· {dayTasks.length}</Text>
-            </View>
-            <View style={styles.card}>{dayTasks.map(renderTaskRow)}</View>
-          </>
-        ) : null}
-
-        {dayLeaves.length > 0 ? (
-          <>
-            <View style={styles.sectionHead}>
-              <View style={[styles.sectionDot, { backgroundColor: colors.secondary }]} />
-              <Text style={styles.sectionLabel}>LEAVE</Text>
-              <Text style={styles.sectionCount}>· {dayLeaves.length}</Text>
-            </View>
-            <View style={styles.card}>
-              {dayLeaves.map((leave, index) => (
-                <Fragment key={leave.id}>
-                  {index > 0 ? <View style={styles.jobDivider} /> : null}
-                  <Pressable
-                    style={styles.jobRow}
-                    onPress={() =>
-                      navigation.navigate('LeaveRequestDetail', { request: leave })
-                    }
-                  >
-                    <View
-                      style={[styles.jobAccentBar, { backgroundColor: colors.secondary }]}
-                    />
-                    <View style={styles.jobRowContent}>
-                      <View style={styles.leaveIcon}>
-                        <Ionicons
-                          name="sunny-outline"
-                          size={20}
-                          color={colors.secondary}
-                        />
-                      </View>
-                      <View style={styles.rowBody}>
-                        <Text style={styles.jobTitle} numberOfLines={1}>
-                          {LEAVE_TYPE_LABEL_LONG[leave.type]}
-                        </Text>
-                        <Text style={styles.rowSub}>
-                          {leave.days} day{leave.days === 1 ? '' : 's'}
-                        </Text>
-                      </View>
-                      <StatusPill
-                        label={leave.status === 'pending' ? 'Pending' : 'Approved'}
-                        tone={leave.status === 'pending' ? 'warning' : 'info'}
-                      />
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={colors.placeholder}
-                      />
-                    </View>
-                  </Pressable>
-                </Fragment>
-              ))}
-            </View>
-          </>
-        ) : null}
-
-        {unscheduledCount > 0 ? (
-          <>
-            <View style={styles.sectionHead}>
-              <View
-                style={[styles.sectionDot, { backgroundColor: colors.warning }]}
-              />
-              <Text style={styles.sectionLabel}>UNSCHEDULED</Text>
-              <Text style={styles.sectionCount}>· {unscheduledCount}</Text>
-            </View>
-            <Text style={styles.unscheduledHint}>
-              Assigned to you with no date yet.
-            </Text>
-            <View style={styles.card}>
-              {unscheduledJobs.map(renderJobRow)}
-              {unscheduledTasks.map((task, i) =>
-                renderTaskRow(task, unscheduledJobs.length + i),
-              )}
-            </View>
-          </>
-        ) : null}
-          </>
-        )}
-
-        {(mode === 'past'
-          ? pastCount > 0
-          : !isEmpty || unscheduledCount > 0) ? (
-          <Text style={styles.footer}>TAP ANY ENTRY FOR THE FULL DETAIL</Text>
+            ))}
+          </CalendarSection>
         ) : null}
       </ScrollView>
-
-      <CalendarModal
-        visible={picker != null}
-        value={picker === 'from' ? fromDate : toDate}
-        title={picker === 'from' ? 'Show jobs from' : 'Show jobs up to'}
-        onSelect={pickDate}
-        onClose={() => setPicker(null)}
-      />
-
-      <AskTraydFab collapsed={collapsed} />
     </View>
   );
 };

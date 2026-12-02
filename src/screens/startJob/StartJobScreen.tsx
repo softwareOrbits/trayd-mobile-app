@@ -523,7 +523,10 @@ const StartJobScreen = () => {
         routes: [
           {
             name: 'Tabs',
-            params: { screen: 'Jobs', params: { initialTab: 'scheduled' } },
+            params: {
+              screen: 'Calendar',
+              params: scheduled ? { date: scheduled } : undefined,
+            },
           },
         ],
       });
