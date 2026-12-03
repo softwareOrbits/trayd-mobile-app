@@ -110,7 +110,7 @@ export const jobStatus = (job: Job): { label: string; tone: StatusTone } => {
   const labels: Record<JobStatus, string> = {
     scheduled: job.scheduledDate ? 'Scheduled' : 'Unscheduled',
     active: 'Live',
-    paused: 'Suspended',
+    paused: 'Paused',
     awaiting_review: 'In review',
     approved: 'Completed',
     downloaded: 'Completed',
@@ -126,6 +126,7 @@ export const jobStatus = (job: Job): { label: string; tone: StatusTone } => {
       : group === 'upcoming'
       ? 'scheduled'
       : 'muted';
+  if (job.rawStatus === 'suspended') return { label: 'Suspended', tone: 'muted' };
   return { label: labels[job.status], tone };
 };
 

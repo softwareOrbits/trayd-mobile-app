@@ -212,7 +212,8 @@ export async function fetchActiveRoster(): Promise<RosterEntry[]> {
       .from('business_members')
       .select('id, full_name, email, user_id, job_roles(name)')
       .eq('is_employee', true)
-      .eq('invite_status', 'active')
+      .in('invite_status', ['active', 'accepted'])
+      .is('removed_at', null)
       .order('full_name');
     if (error) throw new Error(error.message);
 

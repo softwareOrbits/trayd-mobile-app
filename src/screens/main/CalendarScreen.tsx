@@ -470,15 +470,17 @@ const CalendarScreen = () => {
             </Pressable>
           </View>
 
-          <View style={styles.dow}>
-            {WEEKDAYS.map(d => (
-              <Text key={d} style={styles.dowText}>
-                {d}
-              </Text>
-            ))}
-          </View>
+          {mode === 'month' ? (
+            <View style={styles.dow}>
+              {WEEKDAYS.map(d => (
+                <Text key={d} style={styles.dowText}>
+                  {d}
+                </Text>
+              ))}
+            </View>
+          ) : null}
 
-          <View style={styles.grid}>
+          <View style={[styles.grid, mode === 'week' && styles.gridWeek]}>
             {mode === 'month' ? (
               monthWeeks(selected).map((row, r) => (
                 <View key={r} style={styles.gridRow}>

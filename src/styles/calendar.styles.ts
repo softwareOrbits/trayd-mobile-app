@@ -180,6 +180,7 @@ export const makeCalendarStyles = (theme: Theme) =>
       color: theme.colors.textMuted,
     },
     grid: { paddingHorizontal: 10, paddingBottom: 14, gap: 6 },
+    gridWeek: { paddingTop: 14 },
     gridRow: { flexDirection: 'row', gap: 6 },
     cellEmpty: { flex: 1, height: 48 },
     cell: {
@@ -267,8 +268,8 @@ export const makeCalendarStyles = (theme: Theme) =>
     },
     weekday: {
       flexDirection: 'row',
-      gap: 8,
-      paddingVertical: 6,
+      gap: 10,
+      paddingVertical: 10,
       paddingHorizontal: 10,
       borderBottomWidth: 1,
       borderBottomColor: theme.colors.borderMuted,
@@ -276,6 +277,7 @@ export const makeCalendarStyles = (theme: Theme) =>
     weekdayLast: { borderBottomWidth: 0 },
     weekdaySelected: { backgroundColor: theme.colors.background },
     weekdayBtn: {
+      alignSelf: 'flex-start',
       width: 52,
       minHeight: 44,
       paddingHorizontal: 6,
@@ -483,7 +485,7 @@ export const makeCalendarJobStyles = (theme: Theme) =>
     card: { backgroundColor: theme.colors.surface },
     open: { gap: 5, paddingVertical: 12, paddingHorizontal: 14 },
     openCompact: { paddingHorizontal: 10 },
-    top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    top: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     name: {
       flex: 1,
       fontSize: theme.typography.size.lg,
@@ -491,7 +493,8 @@ export const makeCalendarJobStyles = (theme: Theme) =>
       color: theme.colors.secondary,
     },
     nameCompact: { fontSize: 14 },
-    status: { paddingVertical: 4, paddingHorizontal: 7, borderRadius: 8 },
+    status: { paddingVertical: 4, paddingHorizontal: 7, borderRadius: 8, marginTop: 1 },
+    chevron: { marginTop: 5 },
     statusText: { fontSize: 11, fontFamily: theme.fonts.semibold },
     time: {
       fontSize: theme.typography.size.sm,

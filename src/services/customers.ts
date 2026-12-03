@@ -46,7 +46,6 @@ type CustomerRow = {
   created_at: string;
 };
 
-
 const mapCustomer = (r: CustomerRow): Customer => ({
   id: r.id,
   name: r.name,
@@ -207,4 +206,50 @@ export async function findSimilarCustomers(
     eircode: r.eircode,
     similarityReason: r.similarity_reason,
   }));
+}
+
+export type WorkLocation = {
+  id: string;
+  name: string;
+  address: string | null;
+  eircode: string | null;
+};
+
+export async function fetchWorkLocations(
+  customerId: string,
+): Promise<WorkLocation[]> {
+  const { data, error } = await supabase
+    .from('customer_work_locations')
+    .select('id, name, address, eircode')
+    .eq('customer_id', customerId)
+    .order('name', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (
+    (data ?? []) as {
+      id: string;
+      name: string | null;
+      address: string | null;
+      eircode: string | null;
+    }[]
+  ).map(r => ({
+    id: r.id,
+    name: r.name?.trim() || 'Site',
+    address: r.address?.trim() || null,
+    eircode: r.eircode?.trim().toUpperCase() || null,
+  }));
+}
+
+export async function setJobSite(
+  jobId: string,
+  site: WorkLocation,
+): Promise<void> {
+  const { error } = await supabase
+    .from('jobs')
+    .update({
+      work_location_id: site.id,
+      site_address: site.address,
+      site_eircode: site.eircode,
+    })
+    .eq('id', jobId);
+  if (error) console.warn('Could not save the job site:', error.message);
 }

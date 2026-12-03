@@ -36,7 +36,14 @@ import UnscheduledScreen from '@/screens/main/UnscheduledScreen';
 const Stack = createNativeStackNavigator<MainStackParamList>();
 
 const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
+  <Stack.Navigator
+    screenOptions={{
+      headerShown: false,
+      gestureEnabled: true,
+      fullScreenGestureEnabled: true,
+      animation: 'slide_from_right',
+    }}
+  >
     <Stack.Screen name="Tabs" component={MainTabs} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />
     <Stack.Screen name="TaskDetail" component={TaskDetailScreen} />
@@ -132,7 +139,14 @@ const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
 );
 
 const EmployerStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
+  <Stack.Navigator
+    screenOptions={{
+      headerShown: false,
+      gestureEnabled: true,
+      fullScreenGestureEnabled: true,
+      animation: 'slide_from_right',
+    }}
+  >
     <Stack.Screen name="Employer" component={EmployerWebViewScreen} />
     <Stack.Screen name="Notifications" component={NotificationsScreen} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />

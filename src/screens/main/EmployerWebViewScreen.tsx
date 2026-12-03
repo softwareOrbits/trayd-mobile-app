@@ -117,6 +117,7 @@ const EmployerWebViewScreen = () => {
 
   const webRef = useRef<WebView>(null);
   const canGoBackRef = useRef(false);
+  const webCanGoBackRef = useRef(false);
   const openedExternal = useRef(false);
   const lastTapHaptic = useRef(0);
 
@@ -275,6 +276,10 @@ const EmployerWebViewScreen = () => {
     if (Platform.OS !== 'android') return;
     const onBack = () => {
       if (!navigation.isFocused()) return false;
+      if (webCanGoBackRef.current) {
+        webRef.current?.injectJavaScript('window.history.back(); true;');
+        return true;
+      }
       if (canGoBackRef.current) {
         webRef.current?.goBack();
         return true;
@@ -367,6 +372,9 @@ const EmployerWebViewScreen = () => {
             { route: msg.route, code: msg.code, stack: msg.stack },
           );
           break;
+        case NativeMessage.NAV_STATE:
+          webCanGoBackRef.current = msg.canGoBack;
+          break;
         case NativeMessage.HAPTIC: {
           if (msg.style === 'success') {
             haptics.success();
@@ -456,6 +464,7 @@ const EmployerWebViewScreen = () => {
             key={seedKey}
             ref={webRef}
             source={{ uri: sourceUri }}
+            allowsBackForwardNavigationGestures
             originWhitelist={['*']}
             injectedJavaScriptBeforeContentLoaded={bootstrap}
             onMessage={onMessage}

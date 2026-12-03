@@ -238,6 +238,14 @@ export const makeNewJobStyles = (theme: Theme) =>
       backgroundColor: '#FBF8F2',
     },
     ddEmpty: { paddingVertical: 12, paddingHorizontal: 14 },
+    siteList: {
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: CREAM_BORDER,
+      overflow: 'hidden',
+      backgroundColor: theme.colors.white,
+    },
+    siteRowLast: { borderBottomWidth: 0 },
     twoCol: { flexDirection: 'row', gap: 10 },
     matchCard: {
       backgroundColor: theme.colors.white,
@@ -470,6 +478,25 @@ export const makeNewJobStyles = (theme: Theme) =>
       fontFamily: theme.fonts.medium,
       color: MUTED,
     },
+    titleInputError: { borderColor: theme.colors.error },
+    titleMeta: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 12,
+      marginTop: 6,
+    },
+    titleMsg: {
+      flex: 1,
+      fontSize: 12.5,
+      fontFamily: theme.fonts.medium,
+      color: theme.colors.error,
+    },
+    titleCount: {
+      fontSize: 12.5,
+      fontFamily: theme.fonts.medium,
+      color: MUTED,
+    },
+    titleCountOver: { color: theme.colors.error },
     why: {
       marginBottom: 10,
       textAlign: 'center',

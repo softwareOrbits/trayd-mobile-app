@@ -786,7 +786,8 @@ const JobDetailScreen = () => {
 
   const header = (
     <JobHeader
-      title={detail?.title || detail?.customerName || 'Job'}
+      title={detail?.customerName || detail?.title || 'Job'}
+      alignLeft
       onBack={() => navigation.goBack()}
       right={
         cancelOnly ? (

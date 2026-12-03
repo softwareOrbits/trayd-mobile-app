@@ -59,6 +59,7 @@ export const CalendarJobCard = ({ job, onOpen, action, compact }: Props) => {
             name="chevron-forward"
             size={14}
             color={colors.placeholder}
+            style={styles.chevron}
           />
         </View>
         <Text style={styles.time}>{timing}</Text>
