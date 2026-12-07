@@ -17,6 +17,7 @@ type Props = {
   right?: ReactNode;
   /** Set false to skip the top safe-area padding (e.g. inside a modal). */
   withInset?: boolean;
+  alignLeft?: boolean;
 };
 
 /**
@@ -31,6 +32,7 @@ export const JobHeader = ({
   cancelLabel = 'Cancel',
   right,
   withInset = true,
+  alignLeft = false,
 }: Props) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -38,7 +40,7 @@ export const JobHeader = ({
 
   return (
     <View style={[styles.bar, { paddingTop: (withInset ? insets.top : 0) + 8 }]}>
-      <View style={styles.side}>
+      <View style={alignLeft ? styles.sideLeft : styles.side}>
         {onBack ? (
           <Pressable style={styles.backBtn} onPress={onBack} hitSlop={8}>
             <Ionicons name="chevron-back" size={20} color={colors.secondary} />
@@ -46,7 +48,7 @@ export const JobHeader = ({
         ) : null}
       </View>
 
-      <Text style={styles.title} numberOfLines={1}>
+      <Text style={[styles.title, alignLeft ? styles.titleLeft : null]} numberOfLines={1}>
         {title}
       </Text>
 
@@ -73,6 +75,8 @@ export const makeStyles = (theme: Theme) =>
     },
     side: { minWidth: 72, justifyContent: 'center' },
     sideRight: { alignItems: 'flex-end' },
+    sideLeft: { justifyContent: 'center', marginRight: 12 },
+    titleLeft: { textAlign: 'left' },
     backBtn: {
       width: 38,
       height: 38,

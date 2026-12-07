@@ -7,21 +7,20 @@ import { NavCollapseProvider, useNavCollapse } from '@/utils/navCollapse';
 import type { MainTabParamList, NavItem } from '@/types';
 import DashboardScreen from '@/screens/main/DashboardScreen';
 import CalendarScreen from '@/screens/main/CalendarScreen';
-import JobsScreen from '@/screens/main/JobsScreen';
 import LeaveScreen from '@/screens/main/LeaveScreen';
 import FleetScreen from '@/screens/main/FleetScreen';
 import NotificationsScreen from '@/screens/main/NotificationsScreen';
 import ProfileScreen from '@/screens/main/ProfileScreen';
 
 type TabConfig = NavItem & {
-  name: keyof MainTabParamList;
-  component: React.ComponentType;
+  name: keyof MainTabParamList | null;
+  component: React.ComponentType | null;
 };
 
 const NAV_TABS: TabConfig[] = [
   { name: 'Home', key: 'Home', label: 'Home', icon: 'home-outline', activeIcon: 'home', component: DashboardScreen },
   { name: 'Calendar', key: 'Calendar', label: 'Calendar', icon: 'calendar-outline', activeIcon: 'calendar', component: CalendarScreen },
-  { name: 'Jobs', key: 'Jobs', label: 'Jobs', icon: 'build-outline', activeIcon: 'build', component: JobsScreen },
+  { name: null, key: 'Ask', label: 'Ask', icon: 'sparkles-outline', activeIcon: 'sparkles', component: null },
   { name: 'Leave', key: 'Leave', label: 'Leave', icon: 'sunny-outline', activeIcon: 'sunny', component: LeaveScreen },
   { name: 'Fleet', key: 'Fleet', label: 'Fleet', icon: 'bus-outline', activeIcon: 'bus', component: FleetScreen },
 ];
@@ -49,7 +48,11 @@ const TabBar = ({ state, navigation }: BottomTabBarProps) => {
       activeKey={activeKey}
       items={items}
       collapsed={collapsed}
-      onChange={key => navigation.navigate(key as keyof MainTabParamList)}
+      onChange={key =>
+        key === 'Ask'
+          ? navigation.getParent()?.navigate('AskTrayd')
+          : navigation.navigate(key as keyof MainTabParamList)
+      }
     />
   );
 };
@@ -61,9 +64,11 @@ const MainTabs = () => (
       screenOptions={{ headerShown: false }}
       tabBar={props => <TabBar {...props} />}
     >
-      {NAV_TABS.map(tab => (
-        <Tab.Screen key={tab.name} name={tab.name} component={tab.component} />
-      ))}
+      {NAV_TABS.map(tab =>
+        tab.name && tab.component ? (
+          <Tab.Screen key={tab.name} name={tab.name} component={tab.component} />
+        ) : null,
+      )}
       {HIDDEN_TABS.map(tab => (
         <Tab.Screen key={tab.name} name={tab.name} component={tab.component} />
       ))}

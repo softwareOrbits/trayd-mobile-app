@@ -23,7 +23,7 @@ import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { HALF_HOUR_TIME_OPTIONS } from '@/utils/constants';
 import { fmtDateWeekday } from '@/utils/datetime';
-import { firstNameOf } from '@/utils/name';
+import { chipNamesFor, firstNameOf } from '@/utils/name';
 import { toastError } from '@/utils/toast';
 import { makeAssignTaskStyles } from '@/styles/assignTask.styles';
 import { makeNewJobStyles } from '@/styles/newJob.styles';
@@ -84,10 +84,10 @@ const AssignTaskScreen = () => {
   const why = !assignee
     ? 'Pick who it’s for.'
     : !title.trim()
-      ? 'Add a task title.'
-      : !date
-        ? 'Pick a deadline date.'
-        : null;
+    ? 'Add a task title.'
+    : !date
+    ? 'Pick a deadline date.'
+    : null;
   const canAssign = !why && !saving;
 
   const assign = async () => {
@@ -128,11 +128,13 @@ const AssignTaskScreen = () => {
           <View style={styles.assigneeCard}>
             <TaskAvatar name={selected.name} size={34} />
             <View style={styles.assigneeInfo}>
-              <Text style={styles.assigneeName}>{selected.name ?? 'Employee'}</Text>
+              <Text style={styles.assigneeName}>
+                {selected.name ?? 'Employee'}
+              </Text>
               <Text style={styles.assigneeMeta}>
-                {`ASSIGNED · DUE ${fmtDateWeekday(date as string).toUpperCase()}${
-                  time ? ` · ${time}` : ''
-                }`}
+                {`ASSIGNED · DUE ${fmtDateWeekday(
+                  date as string,
+                ).toUpperCase()}${time ? ` · ${time}` : ''}`}
               </Text>
             </View>
           </View>
@@ -177,7 +179,8 @@ const AssignTaskScreen = () => {
           <Text style={n.hint}>No employees to assign to yet.</Text>
         ) : (
           <View style={n.pchips}>
-            {employees.map(emp => {
+            {employees.map((emp, _i, all) => {
+              const chipName = chipNamesFor(all.map(e => e.name));
               const on = emp.id === assignee;
               const name = emp.name ?? 'Employee';
               return (
@@ -194,7 +197,7 @@ const AssignTaskScreen = () => {
                     </Text>
                   </View>
                   <Text style={[n.pchipText, on && n.pchipTextOn]}>
-                    {firstNameOf(name) || name}
+                    {chipName(name) || name}
                   </Text>
                   {on ? (
                     <Ionicons name="checkmark" size={14} color={colors.white} />
@@ -317,7 +320,11 @@ const AssignTaskScreen = () => {
                   return (
                     <Pressable
                       key={t ?? 'any'}
-                      style={[n.timeBtn, !t && n.timeBtnWide, on && n.timeBtnOn]}
+                      style={[
+                        n.timeBtn,
+                        !t && n.timeBtnWide,
+                        on && n.timeBtnOn,
+                      ]}
                       onPress={() => {
                         setTime(t);
                         setTimeSheet(false);

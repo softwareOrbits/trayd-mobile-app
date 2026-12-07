@@ -28,6 +28,7 @@ export const NativeMessage = {
   SAVE_FILE: 'SAVE_FILE',
   PREVIEW_FILE: 'PREVIEW_FILE',
   HAPTIC: 'HAPTIC',
+  NAV_STATE: 'NAV_STATE',
   WEB_ERROR: 'WEB_ERROR',
   ALIVE: 'ALIVE',
   DICTATE: 'DICTATE',
@@ -52,8 +53,9 @@ export type NativeInboundMessage =
       base64: string;
       mimeType?: string;
     }
-  | { type: typeof NativeMessage.HAPTIC; style?: 'light' | 'medium' | 'success' | 'warning' }
+  | { type: typeof NativeMessage.HAPTIC; style?: 'light' | 'medium' | 'nav' | 'success' | 'warning' }
   | { type: typeof NativeMessage.ALIVE; ok: boolean }
+  | { type: typeof NativeMessage.NAV_STATE; canGoBack: boolean }
   | { type: typeof NativeMessage.DICTATE; action: 'start' | 'stop' }
   | {
       type: typeof NativeMessage.WEB_ERROR;
@@ -113,6 +115,7 @@ const TAP_HAPTICS_JS = `(function(){try{
   document.addEventListener('click', function(event){
     try {
       var target = event.target;
+      if (window.__traydWebHaptics) return;
       if (!(target instanceof Element) || !window.ReactNativeWebView) return;
       if (target.closest(TEXT)) return;
       var el = target.closest(TAPPABLE) || pointerTarget(target);

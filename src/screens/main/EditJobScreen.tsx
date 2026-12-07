@@ -18,7 +18,13 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import Toast from 'react-native-toast-message';
 
-import { AppToast, Button, CalendarModal, JobFooter } from '@/components/ui';
+import {
+  AppToast,
+  Button,
+  CalendarModal,
+  Input,
+  JobFooter,
+} from '@/components/ui';
 import { JOB_TYPE_OPTIONS, HALF_HOUR_TIME_OPTIONS } from '@/utils/constants';
 import { fmtDateWeekday } from '@/utils/datetime';
 import {
@@ -48,6 +54,7 @@ import type { JobType, MainStackParamList } from '@/types';
 type When = 'schedule' | 'nodate';
 
 type Original = {
+  title: string;
   jobType: JobType;
   date: string | null;
   time: string | null;
@@ -95,6 +102,7 @@ const EditJobScreen = () => {
     null,
   );
   const [jobType, setJobType] = useState<JobType>('standard');
+  const [title, setTitle] = useState('');
   const [when, setWhen] = useState<When>('nodate');
   const [date, setDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
@@ -129,11 +137,12 @@ const EditJobScreen = () => {
           name: d.customerName ?? 'Customer',
           sub: joinParts(d.customerAddress, d.customerEircode),
         });
+        setTitle(d.title ?? '');
         setJobType(d.jobType);
         setDate(d.scheduledDate);
         setTime(t);
         setWhen(d.scheduledDate ? 'schedule' : 'nodate');
-        setOriginal({ jobType: d.jobType, date: d.scheduledDate, time: t, crew: ids });
+        setOriginal({ title: d.title ?? '', jobType: d.jobType, date: d.scheduledDate, time: t, crew: ids });
         setMaterials(mats.filter(m => m.source === 'van_stock'));
         setAssigned(members);
         setCrew(ids);
@@ -184,7 +193,8 @@ const EditJobScreen = () => {
 
   const jobDirty =
     !!original &&
-    (jobType !== original.jobType ||
+    (title.trim() !== original.title.trim() ||
+      jobType !== original.jobType ||
       scheduledDate !== original.date ||
       scheduledTime !== original.time);
   const crewDirty = !!original && !sameSet(crew, original.crew);
@@ -227,6 +237,7 @@ const EditJobScreen = () => {
     try {
       if (jobDirty) {
         await updateJob(params.jobId, {
+          title: title.trim() || null,
           jobType,
           scheduledDate,
           scheduledStartTime: scheduledTime ? `${scheduledTime}:00` : null,
@@ -314,7 +325,16 @@ const EditJobScreen = () => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {label('Customer', undefined, true)}
+          {label('Job title', 'optional', true)}
+          <Input
+            placeholder="e.g. Boiler replacement"
+            value={title}
+            onChangeText={setTitle}
+            maxLength={120}
+            returnKeyType="done"
+          />
+
+          {label('Customer')}
           <View style={styles.gap8}>
             <View style={[styles.dd, styles.ddActive]}>
               <View style={[styles.av, CUSTOMER_AVATAR]}>

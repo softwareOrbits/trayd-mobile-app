@@ -15,6 +15,16 @@ export type Vehicle = {
   nextServiceDue: string | null;
 };
 
+export type PickerVan = {
+  id: string;
+  registration: string;
+  make: string | null;
+  model: string | null;
+  assignedDriver: string | null;
+  assignedDriverName: string | null;
+  isPool: boolean;
+};
+
 export type VanIssueKind = 'issue' | 'damage' | 'service' | 'other';
 
 export type VanIssue = {

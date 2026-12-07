@@ -11,23 +11,22 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import {
+  useNavigation,
+  useRoute,
+  type RouteProp,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import Toast from 'react-native-toast-message';
 
+import { Button, FilePreview, InfoCard, useFilePreview } from '@/components/ui';
 import {
-  Button,
-  FilePreview,
-  InfoCard,
-  useFilePreview,
-} from '@/components/ui';
-import {
-  fetchMyVan,
   fetchOwnerFirstName,
-  fetchReportableVans,
+  fetchPickerVans,
   reportVanIssue,
 } from '@/services/fleet';
+import { getMyMemberRef } from '@/services/member';
 import { navigationRef } from '@/navigation/navigationRef';
 import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
@@ -35,7 +34,7 @@ import { acquirePhotos, type CapturedPhoto } from '@/utils/capturePhoto';
 import { goBackSafe } from '@/utils/navigation';
 import { toastError } from '@/utils/toast';
 import { makeReportVanIssueStyles } from '@/styles/reportVanIssue.styles';
-import type { MainStackParamList, VanIssueKind, Vehicle } from '@/types';
+import type { MainStackParamList, PickerVan, VanIssueKind } from '@/types';
 
 const KINDS: { key: VanIssueKind; label: string }[] = [
   { key: 'issue', label: 'Issue' },
@@ -55,8 +54,10 @@ const ReportVanIssueScreen = () => {
   const { params } =
     useRoute<RouteProp<MainStackParamList, 'ReportVanIssue'>>();
 
-  const [van, setVan] = useState<Vehicle | null>(null);
-  const [vans, setVans] = useState<Vehicle[]>([]);
+  const [myMemberId, setMyMemberId] = useState<string | null>(null);
+  const [vans, setVans] = useState<PickerVan[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(
     params?.vehicleId ?? null,
   );
@@ -73,22 +74,22 @@ const ReportVanIssueScreen = () => {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      fetchMyVan().catch(() => null),
-      fetchReportableVans().catch(() => [] as Vehicle[]),
-    ])
-      .then(([mine, list]) => {
+    setLoadFailed(false);
+    Promise.all([getMyMemberRef().catch(() => null), fetchPickerVans()])
+      .then(([me, list]) => {
         if (!active) return;
-        setVan(mine);
+        setMyMemberId(me?.id ?? null);
         setVans(list);
-        setSelectedId(
-          current =>
-            current ??
-            params?.vehicleId ??
-            mine?.id ??
-            (list.length === 1 ? list[0].id : null),
-        );
+        const mine = me
+          ? list.find(v => v.assignedDriver === me.id)
+          : undefined;
+        setSelectedId(current => {
+          const keep =
+            current && list.some(v => v.id === current) ? current : null;
+          return keep ?? mine?.id ?? (list.length === 1 ? list[0].id : null);
+        });
       })
+      .catch(() => active && setLoadFailed(true))
       .finally(() => active && setVanLoaded(true));
     fetchOwnerFirstName()
       .then(name => active && setOwnerName(name))
@@ -96,12 +97,17 @@ const ReportVanIssueScreen = () => {
     return () => {
       active = false;
     };
-  }, [params?.vehicleId]);
+  }, [params?.vehicleId, reloadKey]);
 
   const owner = ownerName ?? 'the office';
   const vehicleId = selectedId;
-  const selectedVan =
-    vans.find(v => v.id === vehicleId) ?? (van && van.id === vehicleId ? van : null);
+  const selectedVan = vans.find(v => v.id === vehicleId) ?? null;
+  const vanDetail = (v: PickerVan) => {
+    if (myMemberId && v.assignedDriver === myMemberId) return 'your van';
+    const name = [v.make, v.model].filter(Boolean).join(' ');
+    const tag = v.isPool ? 'Shared van' : v.assignedDriverName;
+    return [name, tag].filter(Boolean).join(' · ');
+  };
   const canChooseVan = vans.length > 1;
   const canSend =
     !!vehicleId && !!description.trim() && drivable !== null && !sending;
@@ -146,17 +152,17 @@ const ReportVanIssueScreen = () => {
       });
     } catch (e) {
       toastError(e, 'Could not send the report.');
+      if (e instanceof Error && e.message.includes('no longer on the fleet')) {
+        setSelectedId(null);
+        setReloadKey(k => k + 1);
+      }
       setSending(false);
     }
   };
 
   const kindLabel = KINDS.find(k => k.key === kind)?.label ?? 'Issue';
   const registration = selectedVan?.registration ?? null;
-  const vanMeta = selectedVan
-    ? van && van.id === selectedVan.id
-      ? 'your van'
-      : [selectedVan.make, selectedVan.model].filter(Boolean).join(' ') || null
-    : null;
+  const vanMeta = selectedVan ? vanDetail(selectedVan) || null : null;
 
   const header = (
     <View style={[styles.headerBar, { paddingTop: insets.top + 8 }]}>
@@ -177,15 +183,40 @@ const ReportVanIssueScreen = () => {
     </View>
   );
 
-  if (vanLoaded && !vehicleId && !vans.length) {
+  if (vanLoaded && loadFailed && !vans.length) {
+    return (
+      <View style={styles.flex}>
+        {header}
+        <View style={styles.noVanWrap}>
+          <InfoCard
+            icon="cloud-offline-outline"
+            title="Couldn't load the vans"
+            description="Check your connection and try again."
+          />
+          <Button
+            label="Try again"
+            leftIcon="refresh"
+            variant="outlined"
+            fullWidth
+            onPress={() => {
+              setVanLoaded(false);
+              setReloadKey(k => k + 1);
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  if (vanLoaded && !vans.length) {
     return (
       <View style={styles.flex}>
         {header}
         <View style={styles.noVanWrap}>
           <InfoCard
             icon="bus-outline"
-            title="No van assigned yet"
-            description={`Ask ${owner} to assign you a van before reporting an issue against it.`}
+            title="No vans on the fleet yet"
+            description={`There are no vans to report against. Once ${owner} adds the business's vans in Trayd, you can pick one here and report an issue.`}
           />
         </View>
       </View>
@@ -214,9 +245,11 @@ const ReportVanIssueScreen = () => {
               {vanMeta ? <Text style={styles.pillMeta}>{vanMeta}</Text> : null}
             </>
           ) : vanLoaded ? (
-            <Text style={styles.pillMeta}>Choose a van</Text>
+            <Text style={styles.pillPlaceholder}>Choose a van</Text>
           ) : (
-            <ActivityIndicator size="small" color={colors.secondary} />
+            <View style={styles.pillFill}>
+              <ActivityIndicator size="small" color={colors.secondary} />
+            </View>
           )}
           {canChooseVan ? (
             <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
@@ -308,7 +341,7 @@ const ReportVanIssueScreen = () => {
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
         <Button
-          label={`Send to ${owner}`}
+          label="Submit report"
           leftIcon="send"
           fullWidth
           loading={sending}
@@ -316,7 +349,7 @@ const ReportVanIssueScreen = () => {
           onPress={send}
         />
         <Text style={styles.tagline}>
-          {`${owner} gets a push notification · added to the van's maintenance log`}
+          This report is added to the van's maintenance log.
         </Text>
       </View>
 
@@ -375,10 +408,7 @@ const ReportVanIssueScreen = () => {
             <ScrollView style={styles.vanList}>
               {vans.map(v => {
                 const on = v.id === vehicleId;
-                const detail =
-                  van && van.id === v.id
-                    ? 'your van'
-                    : [v.make, v.model].filter(Boolean).join(' ');
+                const detail = vanDetail(v);
                 return (
                   <Pressable
                     key={v.id}
@@ -388,11 +418,19 @@ const ReportVanIssueScreen = () => {
                       setVanSheet(false);
                     }}
                   >
-                    <Text style={[styles.sheetRowText, on && styles.sheetRowActive]}>
-                      {detail ? `${v.registration} · ${detail}` : v.registration}
+                    <Text
+                      style={[styles.sheetRowText, on && styles.sheetRowActive]}
+                    >
+                      {detail
+                        ? `${v.registration} · ${detail}`
+                        : v.registration}
                     </Text>
                     {on ? (
-                      <Ionicons name="checkmark" size={18} color={colors.primary} />
+                      <Ionicons
+                        name="checkmark"
+                        size={18}
+                        color={colors.primary}
+                      />
                     ) : null}
                   </Pressable>
                 );

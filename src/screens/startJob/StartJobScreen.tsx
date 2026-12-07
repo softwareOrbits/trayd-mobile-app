@@ -37,18 +37,22 @@ import {
 } from '@/components/ui';
 import { CustomerCard } from '@/components/wizard';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { lookupEircode } from '@/services/places';
 import { acquirePhotos } from '@/utils/capturePhoto';
 import { JOB_TYPE_OPTIONS, HALF_HOUR_TIME_OPTIONS } from '@/utils/constants';
 import { fmtDateWeekday } from '@/utils/datetime';
 import {
   findNearestCustomer,
+  fetchWorkLocations,
   findSimilarCustomers,
   getCustomer,
   pinCustomerGps,
   searchCustomers,
+  setJobSite,
   type CandidateCustomer,
   type Customer,
   type NearestCustomer,
+  type WorkLocation,
 } from '@/services/customers';
 import {
   formatDistance,
@@ -81,6 +85,7 @@ import { goBackSafe } from '@/utils/navigation';
 import { makeNewJobStyles } from '@/styles/newJob.styles';
 import {
   PHOTO_UPLOAD_TIMEOUT_MS,
+  EIRCODE_REGEX,
   customerSchema,
   normalizeEircode,
   type CustomerForm,
@@ -93,6 +98,8 @@ import type {
 import type { JobType, MainStackParamList } from '@/types';
 
 type When = 'now' | 'schedule' | 'nodate';
+
+const TITLE_MAX = 50;
 
 const SHORT_TYPE: Record<string, string> = {
   standard: 'Standard',
@@ -149,6 +156,7 @@ const StartJobScreen = () => {
   const [search, setSearch] = useState('');
   const [ddOpen, setDdOpen] = useState(false);
   const [jobType, setJobType] = useState<JobType>('standard');
+  const [title, setTitle] = useState('');
   const [crew, setCrew] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoAsset[]>([]);
   const preview = useFilePreview();
@@ -163,6 +171,26 @@ const StartJobScreen = () => {
   const [matSheet, setMatSheet] = useState(false);
 
   const [customerId, setCustomerId] = useState<string | null>(null);
+  const [sites, setSites] = useState<WorkLocation[]>([]);
+  const [siteId, setSiteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSiteId(null);
+    setSites([]);
+    if (!customerId) return;
+    let active = true;
+    fetchWorkLocations(customerId)
+      .then(rows => active && setSites(rows))
+      .catch(e => console.warn('work locations:', e?.message));
+    return () => {
+      active = false;
+    };
+  }, [customerId]);
+
+  const chosenSite = sites.find(x => x.id === siteId) ?? null;
+  const applySite = async (jobId: string) => {
+    if (chosenSite) await setJobSite(jobId, chosenSite);
+  };
   const [newCustomer, setNewCustomer] = useState<NewCustomerPayload | null>(
     null,
   );
@@ -250,6 +278,34 @@ const StartJobScreen = () => {
     },
   });
 
+  const [eircodeLookup, setEircodeLookup] = useState<
+    'idle' | 'loading' | 'ok' | 'error'
+  >('idle');
+  const [lastEircode, setLastEircode] = useState('');
+
+  const resolveEircode = async (raw: string) => {
+    const cleaned = raw.replace(/\s+/g, '').toUpperCase();
+    if (!cleaned || !EIRCODE_REGEX.test(cleaned)) return;
+    if (cleaned === lastEircode && eircodeLookup === 'ok') return;
+    setEircodeLookup('loading');
+    try {
+      const place = await lookupEircode(cleaned);
+      if (!place) {
+        setEircodeLookup('error');
+        return;
+      }
+      form.setValue('address', place.address, { shouldValidate: true });
+      form.setValue('eircode', normalizeEircode(place.eircode ?? cleaned), {
+        shouldValidate: true,
+      });
+      setPlaceCoords({ lat: place.lat, lng: place.lng });
+      setLastEircode(cleaned);
+      setEircodeLookup('ok');
+    } catch {
+      setEircodeLookup('error');
+    }
+  };
+
   const close = () => goBackSafe(navigation);
 
   const selfId = roster.find(r => r.isSelf)?.id ?? myMemberId ?? undefined;
@@ -258,8 +314,11 @@ const StartJobScreen = () => {
   const hasCustomer = !!customerId || !!newCustomer;
   const crewOk = crew.length > 0;
   const scheduleOk = effectiveWhen !== 'schedule' || (!!date && !!time);
-  const ready = hasCustomer && crewOk && scheduleOk;
-  const why = !hasCustomer
+  const titleTooLong = title.trim().length > TITLE_MAX;
+  const ready = hasCustomer && crewOk && scheduleOk && !titleTooLong;
+  const why = titleTooLong
+    ? `Shorten the job title to ${TITLE_MAX} characters.`
+    : !hasCustomer
     ? 'Pick a customer to continue.'
     : !crewOk
     ? 'Add someone on site.'
@@ -421,6 +480,7 @@ const StartJobScreen = () => {
     const memberIds = crewMemberIds();
     try {
       const jobId = await startJob({
+        title: title.trim() || null,
         customerId: customerId ?? undefined,
         newCustomer: newCustomer ?? undefined,
         jobType,
@@ -428,6 +488,7 @@ const StartJobScreen = () => {
         gps: gps ?? undefined,
       });
       if (newCustomer && placeCoords) pinCustomerGps(jobId, placeCoords);
+      await applySite(jobId);
       await attachMaterialsAndPhotos(jobId);
       dispatch(fetchJobs());
       Toast.show({
@@ -453,6 +514,7 @@ const StartJobScreen = () => {
       try {
         const me = roster.find(r => r.isSelf);
         const { jobId, job } = await queueOfflineJob({
+          title: title.trim() || null,
           customerId: customerId ?? undefined,
           newCustomer: newCustomer ?? undefined,
           customerName: picked?.name ?? 'Customer',
@@ -490,6 +552,7 @@ const StartJobScreen = () => {
     const scheduled = effectiveWhen === 'schedule' ? date : null;
     try {
       const jobId = await scheduleJob({
+        title: title.trim() || null,
         customerId: customerId ?? undefined,
         newCustomer: newCustomer ?? undefined,
         jobType,
@@ -499,6 +562,7 @@ const StartJobScreen = () => {
         scheduledStartTime: scheduled && time ? `${time}:00` : null,
       });
       if (newCustomer && placeCoords) pinCustomerGps(jobId, placeCoords);
+      await applySite(jobId);
       await attachMaterialsAndPhotos(jobId);
       dispatch(fetchJobs());
       Toast.show(
@@ -519,7 +583,10 @@ const StartJobScreen = () => {
         routes: [
           {
             name: 'Tabs',
-            params: { screen: 'Jobs', params: { initialTab: 'scheduled' } },
+            params: {
+              screen: 'Calendar',
+              params: scheduled ? { date: scheduled } : undefined,
+            },
           },
         ],
       });
@@ -557,10 +624,7 @@ const StartJobScreen = () => {
 
   const initial = (name: string | null | undefined, size = 38) => (
     <View
-      style={[
-        styles.av,
-        { width: size, height: size, borderRadius: size / 2 },
-      ]}
+      style={[styles.av, { width: size, height: size, borderRadius: size / 2 }]}
     >
       <Text style={styles.avText}>
         {(name ?? '?').trim().charAt(0).toUpperCase() || '?'}
@@ -584,8 +648,7 @@ const StartJobScreen = () => {
             {`Is this ${firstName(candidate.name)}?`}
           </Text>
           <Text style={styles.matchText}>
-            That phone number is already on file. Same number means same
-            person.
+            That phone number is already on file. Same number means same person.
           </Text>
           <CustomerCard
             name={candidate.name}
@@ -673,9 +736,29 @@ const StartJobScreen = () => {
               placeholder="Eircode * (e.g. V94 X2P1)"
               autoCapitalize="characters"
               value={value}
-              onChangeText={onChange}
-              onBlur={onBlur}
-              error={form.formState.errors.eircode?.message}
+              onChangeText={t => {
+                onChange(t);
+                if (eircodeLookup !== 'idle') setEircodeLookup('idle');
+              }}
+              onBlur={() => {
+                onBlur();
+                resolveEircode(value);
+              }}
+              onSubmitEditing={() => resolveEircode(value)}
+              returnKeyType="search"
+              rightIcon={
+                eircodeLookup === 'loading'
+                  ? 'hourglass-outline'
+                  : eircodeLookup === 'ok'
+                  ? 'checkmark-circle-outline'
+                  : undefined
+              }
+              error={
+                form.formState.errors.eircode?.message ??
+                (eircodeLookup === 'error'
+                  ? "Couldn't find that Eircode. Check it or type the address."
+                  : undefined)
+              }
             />
           )}
         />
@@ -794,11 +877,7 @@ const StartJobScreen = () => {
                       onPress={() => pickExisting(r.id, r.name, r.pickSub)}
                     >
                       <View
-                        style={[
-                          styles.av,
-                          styles.ddAv,
-                          on && styles.ddAvOn,
-                        ]}
+                        style={[styles.av, styles.ddAv, on && styles.ddAvOn]}
                       >
                         <Text style={[styles.avText, on && styles.ddAvTextOn]}>
                           {r.name.trim().charAt(0).toUpperCase() || '?'}
@@ -863,16 +942,16 @@ const StartJobScreen = () => {
     effectiveWhen === 'now'
       ? 'Start job now'
       : effectiveWhen === 'schedule'
-        ? date && time
-          ? `Schedule · ${shortDate(date)} · ${time}`
-          : 'Schedule job'
-        : 'Save without a date';
+      ? date && time
+        ? `Schedule · ${shortDate(date)} · ${time}`
+        : 'Schedule job'
+      : 'Save without a date';
   const primaryIcon =
     effectiveWhen === 'now'
       ? 'play'
       : effectiveWhen === 'schedule'
-        ? 'calendar-outline'
-        : undefined;
+      ? 'calendar-outline'
+      : undefined;
 
   return (
     <KeyboardAvoidingView
@@ -900,12 +979,98 @@ const StartJobScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {label(
-          mode === 'new' && !hasCustomer ? 'New customer' : 'Customer',
-          undefined,
-          true,
-        )}
+        {label('Job title', 'optional', true)}
+        <Input
+          placeholder="e.g. Boiler replacement"
+          value={title}
+          onChangeText={setTitle}
+          returnKeyType="done"
+          style={titleTooLong ? styles.titleInputError : undefined}
+        />
+        <View style={styles.titleMeta}>
+          <Text style={styles.titleMsg}>
+            {titleTooLong
+              ? `Keep the job title to ${TITLE_MAX} characters or fewer.`
+              : ''}
+          </Text>
+          <Text
+            style={[
+              styles.titleCount,
+              titleTooLong ? styles.titleCountOver : null,
+            ]}
+          >
+            {title.length}/{TITLE_MAX}
+          </Text>
+        </View>
+
+        {label(mode === 'new' && !hasCustomer ? 'New customer' : 'Customer')}
         {customerSection}
+
+        {customerId && sites.length ? (
+          <>
+            {label('Site', 'where the work is')}
+            <View style={styles.siteList}>
+              {[
+                {
+                  id: null as string | null,
+                  name: 'Main address',
+                  sub: picked?.sub ?? '',
+                },
+                ...sites.map(x => ({
+                  id: x.id as string | null,
+                  name: x.name,
+                  sub: joinParts(x.address, x.eircode),
+                })),
+              ].map((opt, i, all) => {
+                const on = siteId === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id ?? 'main'}
+                    onPress={() => setSiteId(opt.id)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    style={[
+                      styles.ddRow,
+                      on && styles.ddRowOn,
+                      i === all.length - 1 && styles.siteRowLast,
+                    ]}
+                  >
+                    <Ionicons
+                      name="location-outline"
+                      size={18}
+                      color={colors.secondary}
+                    />
+                    <View style={styles.ci}>
+                      <Text
+                        style={[styles.ddRowName, on && styles.ddOnText]}
+                        numberOfLines={1}
+                      >
+                        {opt.name}
+                      </Text>
+                      {opt.sub ? (
+                        <Text
+                          style={[styles.ddRowSub, on && styles.ddOnText]}
+                          numberOfLines={2}
+                        >
+                          {opt.sub}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {on ? (
+                      <View style={styles.ddTick}>
+                        <Ionicons
+                          name="checkmark"
+                          size={14}
+                          color={colors.white}
+                        />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
         {label('Job type')}
         <View style={styles.chips3}>
@@ -980,7 +1145,11 @@ const StartJobScreen = () => {
                       onPress={() => toggleMaterial(m)}
                       accessibilityLabel={`Remove ${m.name}`}
                     >
-                      <Ionicons name="close" size={16} color={colors.textMuted} />
+                      <Ionicons
+                        name="close"
+                        size={16}
+                        color={colors.textMuted}
+                      />
                     </Pressable>
                   </View>
                 ))}
@@ -1043,7 +1212,11 @@ const StartJobScreen = () => {
               style={[styles.pillbtn, styles.pillNarrow]}
               onPress={() => setTimeSheet(true)}
             >
-              <Ionicons name="time-outline" size={18} color={colors.secondary} />
+              <Ionicons
+                name="time-outline"
+                size={18}
+                color={colors.secondary}
+              />
               <Text style={time ? styles.pillValue : styles.pillPlaceholder}>
                 {time ?? 'Start time *'}
               </Text>

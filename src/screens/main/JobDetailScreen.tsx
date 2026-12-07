@@ -104,7 +104,6 @@ import {
   JOB_TYPE_LABEL,
   type JobDetail,
   type JobStatus,
-  type JobTabKey,
   type MainStackParamList,
 } from '@/types';
 import { makeJobDetailStyles } from '@/styles/jobDetail.styles';
@@ -125,12 +124,12 @@ const JobDetailScreen = () => {
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const { params } = useRoute<RouteProp<MainStackParamList, 'JobDetail'>>();
 
-  const resetToJobsTab = useCallback(
-    (initialTab: JobTabKey) =>
+  const resetToCalendar = useCallback(
+    () =>
       navigation.reset({
         index: 0,
         routes: [
-          { name: 'Tabs', params: { screen: 'Jobs', params: { initialTab } } },
+          { name: 'Tabs', params: { screen: 'Calendar' } },
         ],
       }),
     [navigation],
@@ -396,7 +395,7 @@ const JobDetailScreen = () => {
       dispatch(fetchJobs());
       toastSuccess(label);
       if (action === 'pause' && !crewStillWorking) {
-        resetToJobsTab('resume');
+        resetToCalendar();
         return;
       }
       setDetail(await fetchJobDetail(detail.id));
@@ -449,7 +448,7 @@ const JobDetailScreen = () => {
         dispatch(patchJobStatus({ id: detail.id, status: nextStatus }));
         Toast.show({ type: 'info', text1: 'Saved offline. It will sync.' });
         if (action === 'pause' && nextStatus === 'paused') {
-          resetToJobsTab('resume');
+          resetToCalendar();
           return;
         }
       } else if (isAccessRevoked(e)) {
@@ -482,7 +481,7 @@ const JobDetailScreen = () => {
       });
       dispatch(fetchJobs());
       toastSuccess('Quote sent for review.');
-      resetToJobsTab('done');
+      resetToCalendar();
     } catch (e) {
       if (isNetworkError(e)) {
         await queueFinish({
@@ -502,7 +501,7 @@ const JobDetailScreen = () => {
           type: 'info',
           text1: 'Saved offline. The quote syncs when you reconnect.',
         });
-        resetToJobsTab('done');
+        resetToCalendar();
       } else if (isAccessRevoked(e)) {
         dispatch(signOut());
       } else {
@@ -787,7 +786,8 @@ const JobDetailScreen = () => {
 
   const header = (
     <JobHeader
-      title={detail?.customerName ?? 'Job'}
+      title={detail?.customerName || detail?.title || 'Job'}
+      alignLeft
       onBack={() => navigation.goBack()}
       right={
         cancelOnly ? (
@@ -1690,7 +1690,7 @@ const JobDetailScreen = () => {
             {joinDot(detail.jobNumber, JOB_TYPE_LABEL[detail.jobType])}
           </Text>
         </View>
-        <Text style={styles.title}>{detail.customerName ?? 'Customer'}</Text>
+        <Text style={styles.title}>{detail.title || detail.customerName || 'Customer'}</Text>
         {state === 'active' ? (
           <Text style={styles.subtitle}>
             {joinDot(

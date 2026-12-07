@@ -165,7 +165,8 @@ export async function fetchAssignableEmployees(): Promise<AssignableEmployee[]> 
     .from('business_members')
     .select('id, full_name, job_roles(name)')
     .eq('is_employee', true)
-    .neq('invite_status', 'removed')
+    .in('invite_status', ['active', 'accepted'])
+    .is('removed_at', null)
     .order('full_name');
   if (error) throw new Error(error.message);
   return (

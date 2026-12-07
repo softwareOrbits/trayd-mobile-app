@@ -13,6 +13,7 @@ export type WeeklyTimesheet = {
 
 export type DashboardJob = {
   jobId: string;
+  title: string | null;
   jobNumber: string | null;
   jobType: JobType;
   status: JobStatus;
@@ -37,6 +38,7 @@ type DashboardPayload = {
   hours: { worked: number; target: number; running: boolean };
   today: {
     job_id: string;
+    title?: string | null;
     job_number: string | null;
     job_type: string;
     status: string;
@@ -64,6 +66,7 @@ const mapPayload = (p: DashboardPayload): DashboardData => ({
   },
   today: (p.today ?? []).map(j => ({
     jobId: j.job_id,
+    title: j.title?.trim() || null,
     jobNumber: j.job_number,
     jobType: j.job_type as JobType,
     status: j.status as JobStatus,

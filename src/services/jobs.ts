@@ -12,6 +12,7 @@ import type { Job, JobDetail, JobStatus, JobType, ListPage } from '@/types';
 
 type ListRow = {
   id: string;
+  title?: string | null;
   job_number: string | null;
   job_type: string;
   status: string;
@@ -48,6 +49,7 @@ type DetailRow = ListRow & {
 
 const mapList = (r: ListRow): Job => ({
   id: r.id,
+  title: r.title?.trim() || null,
   jobNumber: r.job_number,
   jobType: r.job_type as JobType,
   status: r.status as JobStatus,
@@ -68,6 +70,7 @@ const mapList = (r: ListRow): Job => ({
 
 const mapDetail = (r: DetailRow): JobDetail => ({
   id: r.id,
+  title: r.title?.trim() || null,
   jobNumber: r.job_number,
   jobType: r.job_type as JobType,
   status: r.status as JobStatus,
@@ -99,12 +102,38 @@ export async function fetchMyJobs(page?: ListPage): Promise<Job[]> {
   const me = await getMyMemberRef();
   const { data, error } = await supabase.rpc('list_jobs', {
     p_tab: 'all',
+    p_search: null,
     p_employee_id: me.id,
+    p_customer_id: null,
+    p_type: null,
+    p_from: null,
+    p_to: null,
     p_limit: page?.limit ?? 100,
     p_offset: page?.offset ?? 0,
   });
   if (error) throw new Error(error.message);
-  return ((data ?? []) as ListRow[]).map(mapList);
+  const rows = (data ?? []) as ListRow[];
+  const missing = rows.filter(r => !('title' in r)).map(r => r.id);
+  if (missing.length) {
+    const { data: titled, error: titleError } = await supabase
+      .from('jobs')
+      .select('id, title')
+      .in('id', missing);
+    if (titleError) {
+      console.warn('Could not load job titles:', titleError.message);
+    } else {
+      const byId = new Map(
+        ((titled ?? []) as { id: string; title: string | null }[]).map(t => [
+          t.id,
+          t.title,
+        ]),
+      );
+      rows.forEach(r => {
+        if (byId.has(r.id)) r.title = byId.get(r.id) ?? null;
+      });
+    }
+  }
+  return rows.map(mapList);
 }
 
 /** Earliest non-cancelled job scheduled for today — the day-start nudge target. */
@@ -160,6 +189,7 @@ export async function updateJobStatus(
 }
 
 export type JobEdit = {
+  title?: string | null;
   jobType?: JobType;
   scheduledDate?: string | null;
   scheduledStartTime?: string | null;
@@ -167,6 +197,7 @@ export type JobEdit = {
 
 export async function updateJob(id: string, edit: JobEdit): Promise<void> {
   const row: Record<string, unknown> = {};
+  if (edit.title !== undefined) row.title = edit.title?.trim() || null;
   if (edit.jobType !== undefined) row.job_type = edit.jobType;
   if (edit.scheduledDate !== undefined) row.scheduled_date = edit.scheduledDate;
   if (edit.scheduledStartTime !== undefined) {
@@ -208,6 +239,7 @@ export async function deleteJob(id: string): Promise<void> {
 }
 
 export type StartJobPayload = {
+  title?: string | null;
   customerId?: string;
   newCustomer?: {
     name: string;
@@ -255,10 +287,20 @@ export async function startJob(payload: StartJobPayload): Promise<string> {
     if (m) throw new DuplicateCustomerError(m[1]);
     throw new Error(error.message);
   }
-  return data as string;
+  const jobId = data as string;
+  const title = payload.title?.trim();
+  if (title) {
+    const { error: titleError } = await supabase
+      .from('jobs')
+      .update({ title })
+      .eq('id', jobId);
+    if (titleError) console.warn('Could not save the job title:', titleError.message);
+  }
+  return jobId;
 }
 
 export type ScheduleJobPayload = {
+  title?: string | null;
   customerId?: string;
   newCustomer?: StartJobPayload['newCustomer'];
   jobType?: JobType;
@@ -297,6 +339,7 @@ export async function scheduleJob(payload: ScheduleJobPayload): Promise<string> 
     .from('jobs')
     .insert({
       business_id: me.businessId,
+      title: payload.title?.trim() || null,
       customer_id: customerId,
       job_type: jobType,
       is_callout: jobType === 'callout',

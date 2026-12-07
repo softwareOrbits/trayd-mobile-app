@@ -128,3 +128,22 @@ export async function getPlaceDetails(
   detailsCache.set(placeId, out);
   return out;
 }
+
+const eircodeCache = makeCache<PlaceDetails | null>();
+
+export async function lookupEircode(raw: string): Promise<PlaceDetails | null> {
+  const cleaned = raw.replace(/\s+/g, '').toUpperCase();
+  if (cleaned.length !== 7) return null;
+  if (eircodeCache.get(cleaned) !== undefined) return eircodeCache.get(cleaned) ?? null;
+  const session = newSessionToken();
+  const query = `${cleaned.slice(0, 3)} ${cleaned.slice(3)}`;
+  const suggestions = await autocompleteAddress(query, session);
+  if (!suggestions.length) {
+    eircodeCache.set(cleaned, null);
+    return null;
+  }
+  const details = await getPlaceDetails(suggestions[0].placeId, session);
+  const out: PlaceDetails = { ...details, eircode: details.eircode ?? query };
+  eircodeCache.set(cleaned, out);
+  return out;
+}

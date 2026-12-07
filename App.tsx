@@ -31,6 +31,7 @@ import { fetchUnread, setUnread } from '@/store/notificationsSlice';
 import { registerPush } from '@/services/push';
 import { rememberEmail } from '@/services/authPrefs';
 import AutoStopProvider from '@/components/shift/AutoStopProvider';
+import AppUpdateGate from '@/components/update/AppUpdateGate';
 import AppNavigator from '@/navigation/AppNavigator';
 
 LogBox.ignoreLogs(['Network request failed', 'TypeError: Network request failed']);
@@ -128,6 +129,7 @@ function AppShell() {
         <AppNavigator />
       </SafeAreaInsetsContext.Provider>
       <AutoStopProvider />
+      <AppUpdateGate />
     </>
   );
 }

@@ -13,6 +13,7 @@ import type { FlushOutcome, Handler, MutationKind } from '../types';
 
 export type JobStartPayload = {
   tempJobId: string;
+  title?: string | null;
   customerId?: string;
   newCustomer?: StartJobPayload['newCustomer'];
   jobType: StartJobPayload['jobType'];
@@ -27,6 +28,7 @@ const commit = (
   newCustomer: StartJobPayload['newCustomer'] | undefined,
 ): Promise<string> =>
   startJob({
+    title: p.title,
     customerId,
     newCustomer,
     jobType: p.jobType,

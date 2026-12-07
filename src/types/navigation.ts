@@ -12,7 +12,6 @@ export type AuthStackParamList = {
 };
 
 import type { NavigatorScreenParams } from '@react-navigation/native';
-import type { JobTabKey } from './jobs';
 import type { LeaveRequest, LeaveType } from './leave';
 import type { MemberCertification } from './certifications';
 
@@ -20,8 +19,7 @@ export type JobStartIntent = 'start' | 'plan';
 
 export type MainTabParamList = {
   Home: undefined;
-  Calendar: undefined;
-  Jobs: { initialTab?: JobTabKey } | undefined;
+  Calendar: { date?: string } | undefined;
   Leave: undefined;
   Fleet: undefined;
   Notifications: undefined;
@@ -40,6 +38,7 @@ export type MainStackParamList = {
   ReportVanIssue: { vehicleId?: string } | undefined;
   AddServiceSchedule: { vehicleId: string; registration?: string };
   AskTrayd: undefined;
+  Unscheduled: undefined;
   StartJob: { intent?: JobStartIntent } | undefined;
   AddNote: { jobId: string };
   AddReceipt: { jobId: string };

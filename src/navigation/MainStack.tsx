@@ -31,11 +31,19 @@ import CertificationsScreen from '@/screens/main/CertificationsScreen';
 import CertificationDetailScreen from '@/screens/main/CertificationDetailScreen';
 import AddCertificationScreen from '@/screens/main/AddCertificationScreen';
 import EditCertificationScreen from '@/screens/main/EditCertificationScreen';
+import UnscheduledScreen from '@/screens/main/UnscheduledScreen';
 
 const Stack = createNativeStackNavigator<MainStackParamList>();
 
 const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
+  <Stack.Navigator
+    screenOptions={{
+      headerShown: false,
+      gestureEnabled: true,
+      fullScreenGestureEnabled: true,
+      animation: 'slide_from_right',
+    }}
+  >
     <Stack.Screen name="Tabs" component={MainTabs} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />
     <Stack.Screen name="TaskDetail" component={TaskDetailScreen} />
@@ -47,6 +55,7 @@ const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
     />
     <Stack.Screen name="JobChat" component={ChatScreen} />
     <Stack.Screen name="AskTrayd" component={AskTraydScreen} />
+    <Stack.Screen name="Unscheduled" component={UnscheduledScreen} />
     <Stack.Screen
       name="StartJob"
       component={StartJobScreen}
@@ -130,7 +139,14 @@ const FieldStack = ({ isOwner }: { isOwner: boolean }) => (
 );
 
 const EmployerStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
+  <Stack.Navigator
+    screenOptions={{
+      headerShown: false,
+      gestureEnabled: true,
+      fullScreenGestureEnabled: true,
+      animation: 'slide_from_right',
+    }}
+  >
     <Stack.Screen name="Employer" component={EmployerWebViewScreen} />
     <Stack.Screen name="Notifications" component={NotificationsScreen} />
     <Stack.Screen name="JobDetail" component={JobDetailScreen} />

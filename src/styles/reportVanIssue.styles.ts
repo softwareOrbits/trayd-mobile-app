@@ -60,6 +60,13 @@ export const makeReportVanIssueStyles = (theme: Theme) =>
       fontFamily: theme.fonts.semibold,
       color: theme.colors.text,
     },
+    pillPlaceholder: {
+      flex: 1,
+      fontSize: theme.typography.size.md,
+      fontFamily: theme.fonts.regular,
+      color: theme.colors.placeholder,
+    },
+    pillFill: { flex: 1, alignItems: 'flex-start' },
     pillMeta: {
       fontSize: theme.typography.size.xs,
       fontFamily: theme.fonts.regular,
@@ -191,7 +198,9 @@ export const makeReportVanIssueStyles = (theme: Theme) =>
       fontFamily: theme.fonts.bold,
       color: theme.colors.primary,
     },
-    noVanWrap: { padding: 20 },
+    noVanWrap: { padding: 20, gap: 14 },
+    requestSheet: { gap: 10 },
+    kav: { flex: 1 },
   });
 
 export default makeReportVanIssueStyles;
