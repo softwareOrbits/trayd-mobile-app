@@ -31,8 +31,10 @@ export {
   useFilePreview,
   previewKindOf,
   type PreviewFile,
+  type SaveFootnote,
 } from './FilePreview';
 export { default as IconPill } from './IconPill';
+export { default as FootnoteInput, FOOTNOTE_MAX } from './FootnoteInput';
 export { default as MediaListItem } from './MediaListItem';
 export { default as InfoCard, type InfoCardTone } from './InfoCard';
 export { AddressAutocomplete } from '@/components/AddressAutocomplete';

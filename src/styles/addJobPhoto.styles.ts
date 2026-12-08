@@ -109,5 +109,33 @@ export const makeAddJobPhotoStyles = (theme: Theme) =>
       gap: 6,
     },
 
+    photoCard: {
+      marginTop: 12,
+      padding: 14,
+      borderRadius: theme.radii.lg,
+      borderWidth: 1,
+      borderColor: theme.colors.creamBorder,
+      backgroundColor: theme.colors.surface,
+    },
+    photoCardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    photoCardImg: {
+      width: 64,
+      height: 64,
+      borderRadius: theme.radii.sm,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    photoCardTitle: {
+      flex: 1,
+      fontSize: theme.typography.size.md,
+      fontFamily: theme.fonts.bold,
+      color: theme.colors.text,
+    },
+    photoCardRemove: {
+      fontSize: theme.typography.size.sm,
+      fontFamily: theme.fonts.semibold,
+      color: theme.colors.text,
+      textDecorationLine: 'underline',
+    },
+    footnoteWrap: { marginTop: 14 },
     footer: { paddingHorizontal: 20, paddingTop: 12 },
   });

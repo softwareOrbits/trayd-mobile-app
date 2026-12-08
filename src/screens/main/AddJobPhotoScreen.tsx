@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   useNavigation,
@@ -13,11 +21,20 @@ import {
   AppToast,
   Button,
   FilePreview,
+  FootnoteInput,
   useFilePreview,
 } from '@/components/ui';
-import { addJobPhotos, type JobPhoto, type JobPhotoPhase } from '@/services/jobs';
+import {
+  addJobPhotos,
+  cleanFootnote,
+  fetchJobPhotos,
+  PHOTO_FOOTNOTE_MAX,
+  type JobPhoto,
+  type JobPhotoPhase,
+} from '@/services/jobs';
 import { loadJobCache, saveJobCache } from '@/services/jobCache';
 import { enqueue, offlineActionBlocked } from '@/offline';
+import { isOnline } from '@/offline/connectivity';
 import { isNetworkError } from '@/offline/errors';
 import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
@@ -41,6 +58,7 @@ type PhotoAsset = {
   base64?: string;
   type?: string | null;
   phase: JobPhotoPhase;
+  footnote: string;
 };
 
 const AddJobPhotoScreen = () => {
@@ -57,6 +75,29 @@ const AddJobPhotoScreen = () => {
   const [photos, setPhotos] = useState<PhotoAsset[]>([]);
   const preview = useFilePreview();
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<JobPhoto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const jobId = params.jobId;
+    loadJobCache(jobId)
+      .then(cached => {
+        if (active && cached?.photos) setSaved(cached.photos);
+      })
+      .catch(() => {});
+    if (isOnline()) {
+      fetchJobPhotos(jobId)
+        .then(rows => {
+          if (!active) return;
+          setSaved(rows);
+          saveJobCache(jobId, { photos: rows });
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [params.jobId]);
 
   const addPhotos = async () => {
     const assets = await acquirePhotos({
@@ -65,12 +106,22 @@ const AddJobPhotoScreen = () => {
       selectionLimit: 6,
     });
     if (assets.length) {
-      setPhotos(prev => [...prev, ...assets.map(a => ({ ...a, phase }))]);
+      setPhotos(prev => [
+        ...prev,
+        ...assets.map(a => ({ ...a, phase, footnote: '' })),
+      ]);
     }
   };
 
   const removePhoto = (idx: number) =>
     setPhotos(prev => prev.filter((_, i) => i !== idx));
+
+  const setFootnote = (idx: number, text: string) =>
+    setPhotos(prev =>
+      prev.map((p, i) =>
+        i === idx ? { ...p, footnote: text.slice(0, PHOTO_FOOTNOTE_MAX) } : p,
+      ),
+    );
 
   const save = async () => {
     const pending = photos.filter(p => p.uri);
@@ -84,6 +135,7 @@ const AddJobPhotoScreen = () => {
       base64: p.base64,
       type: p.type,
       clientKey: `${params.jobId}-${stamp}-${i}`,
+      footnote: cleanFootnote(p.footnote),
     }));
     const queueOffline = async () => {
       await enqueue({
@@ -98,6 +150,7 @@ const AddJobPhotoScreen = () => {
         takenAt,
         url: it.uri,
         storagePath: '',
+        footnote: it.footnote,
       }));
       const cached = await loadJobCache(params.jobId);
       await saveJobCache(params.jobId, {
@@ -148,10 +201,15 @@ const AddJobPhotoScreen = () => {
         </Text>
       </View>
 
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
         style={styles.content}
         contentContainerStyle={styles.contentInner}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.phaseRow}>
           {PHASES.map(p => {
@@ -176,35 +234,40 @@ const AddJobPhotoScreen = () => {
           const inPhase = photos
             .map((photo, idx) => ({ photo, idx }))
             .filter(x => x.photo.phase === p.key);
+          const savedInPhase = saved.filter(
+            x => x.phase === p.key && !!x.url,
+          );
           const isActive = phase === p.key;
-          if (!inPhase.length && !isActive) return null;
+          if (!inPhase.length && !savedInPhase.length && !isActive) {
+            return null;
+          }
           return (
             <View key={p.key} style={styles.phaseSection}>
               <Text style={styles.sectionLabel}>
-                {`${p.label.toUpperCase()} · ${inPhase.length}`}
+                {`${p.label.toUpperCase()} · ${savedInPhase.length + inPhase.length}`}
               </Text>
               <View style={styles.photoGrid}>
-                {inPhase.map(({ photo, idx }) => (
-                  <View key={photo.uri} style={styles.photoThumb}>
-                    <Pressable
-                      onPress={() =>
-                        preview.open(
-                          photos.map(x => ({ uri: x.uri, label: x.phase.toUpperCase() })),
-                          idx,
-                        )
-                      }
-                    >
-                      <Image source={{ uri: photo.uri }} style={styles.photoImg} />
-                    </Pressable>
-                    <Pressable
-                      style={styles.photoRemove}
-                      onPress={() => removePhoto(idx)}
-                      hitSlop={12}
-                      disabled={saving}
-                    >
-                      <Ionicons name="close" size={15} color={colors.white} />
-                    </Pressable>
-                  </View>
+                {savedInPhase.map((x, i) => (
+                  <Pressable
+                    key={x.id}
+                    onPress={() =>
+                      preview.open(
+                        savedInPhase.map(item => ({
+                          uri: item.url as string,
+                          label: p.label.toUpperCase(),
+                          footnote: item.footnote ?? null,
+                        })),
+                        i,
+                      )
+                    }
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel={`Saved ${p.label.toLowerCase()} photo ${i + 1}`}
+                  >
+                    <Image
+                      source={{ uri: x.url as string }}
+                      style={styles.photoThumb}
+                    />
+                  </Pressable>
                 ))}
                 {isActive ? (
                   <Pressable
@@ -218,11 +281,42 @@ const AddJobPhotoScreen = () => {
                       color={colors.textMuted}
                     />
                     <Text style={styles.photoText}>
-                      {inPhase.length ? 'Add another' : 'Add photo'}
+                      {inPhase.length || savedInPhase.length ? 'Add another' : 'Add photo'}
                     </Text>
                   </Pressable>
                 ) : null}
               </View>
+              {inPhase.map(({ photo, idx }, n) => (
+                <View key={photo.uri} style={styles.photoCard}>
+                  <View style={styles.photoCardRow}>
+                    <Pressable
+                      onPress={() =>
+                        preview.open(
+                          photos.map(x => ({ uri: x.uri, label: x.phase.toUpperCase() })),
+                          idx,
+                        )
+                      }
+                    >
+                      <Image source={{ uri: photo.uri }} style={styles.photoCardImg} />
+                    </Pressable>
+                    <Text style={styles.photoCardTitle}>{`Photo ${n + 1}`}</Text>
+                    <Pressable
+                      onPress={() => removePhoto(idx)}
+                      hitSlop={12}
+                      disabled={saving}
+                    >
+                      <Text style={styles.photoCardRemove}>Remove</Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.footnoteWrap}>
+                    <FootnoteInput
+                      value={photo.footnote}
+                      onChange={t => setFootnote(idx, t)}
+                      editable={!saving}
+                    />
+                  </View>
+                </View>
+              ))}
             </View>
           );
         })}
@@ -239,6 +333,7 @@ const AddJobPhotoScreen = () => {
           onPress={save}
         />
       </View>
+      </KeyboardAvoidingView>
       <FilePreview {...preview.props} />
       <AppToast />
     </View>

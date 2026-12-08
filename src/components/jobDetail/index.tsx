@@ -3,7 +3,7 @@ import { Image, Linking, Pressable, Text, View } from 'react-native';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import Toast from 'react-native-toast-message';
 
-import { FilePreview, useFilePreview } from '@/components/ui';
+import { FilePreview, useFilePreview, type SaveFootnote } from '@/components/ui';
 import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import type { IconName } from '@/types';
@@ -74,6 +74,77 @@ export const InfoRow = ({
       <Text style={styles.rowLabel}>{entry.label}</Text>
       <Text style={styles.rowValue}>{entry.value}</Text>
     </View>
+  );
+};
+
+/* ---------- Customer contact (tap to call / email) ---------- */
+
+const openLink = (url: string, fail: string) =>
+  Linking.openURL(url).catch(() => Toast.show({ type: 'error', text1: fail }));
+
+export const ContactRows = ({
+  name,
+  phone,
+  email,
+}: {
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+}) => {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const rows = [
+    name ? { key: 'name', label: 'Customer', value: name } : null,
+    phone
+      ? {
+          key: 'phone',
+          label: 'Phone',
+          value: phone,
+          icon: 'call-outline' as const,
+          onPress: () =>
+            openLink(`tel:${phone.replace(/s+/g, '')}`, 'Could not open the dialler.'),
+        }
+      : null,
+    email
+      ? {
+          key: 'email',
+          label: 'Email',
+          value: email,
+          icon: 'mail-outline' as const,
+          onPress: () => openLink(`mailto:${email}`, 'Could not open email.'),
+        }
+      : null,
+  ].filter(Boolean) as {
+    key: string;
+    label: string;
+    value: string;
+    icon?: 'call-outline' | 'mail-outline';
+    onPress?: () => void;
+  }[];
+  return (
+    <>
+      {rows.map((r, i) => {
+        const last = i === rows.length - 1;
+        return r.onPress ? (
+          <Pressable
+            key={r.key}
+            style={[styles.row, last ? null : styles.rowDivider]}
+            onPress={r.onPress}
+            accessibilityRole="link"
+          >
+            <Text style={styles.rowLabel}>{r.label}</Text>
+            <View style={styles.contactValue}>
+              <Ionicons name={r.icon!} size={15} color={colors.text} />
+              <Text style={[styles.rowValue, styles.contactLink]} numberOfLines={1}>
+                {r.value}
+              </Text>
+            </View>
+          </Pressable>
+        ) : (
+          <InfoRow key={r.key} entry={{ label: r.label, value: r.value }} last={last} />
+        );
+      })}
+    </>
   );
 };
 
@@ -357,6 +428,11 @@ const Thumb = ({
       {photo.uri ? (
         <Pressable onPress={onPress} disabled={!onPress}>
           <Image source={{ uri: photo.uri }} style={styles.photoImg} />
+          {photo.footnote ? (
+            <View style={styles.photoNote}>
+              <Ionicons name="document-text" size={11} color={colors.onPrimary} />
+            </View>
+          ) : null}
         </Pressable>
       ) : (
         <Text style={styles.photoText}>{photo.label}</Text>
@@ -374,10 +450,12 @@ export const PhotoStrip = ({
   photos,
   grouped,
   onDelete,
+  onSaveFootnote,
 }: {
   photos: PhotoTag[];
   grouped?: boolean;
   onDelete?: (id: string) => void;
+  onSaveFootnote?: SaveFootnote;
 }) => {
   const styles = useThemedStyles(makeStyles);
   const preview = useFilePreview();
@@ -389,7 +467,12 @@ export const PhotoStrip = ({
     if (!p.uri) return undefined;
     return () =>
       preview.open(
-        previewable.map(item => ({ uri: item.uri as string, label: item.label })),
+        previewable.map(item => ({
+          uri: item.uri as string,
+          label: item.label,
+          id: item.id,
+          footnote: item.footnote ?? null,
+        })),
         previewable.indexOf(p),
       );
   };
@@ -405,7 +488,7 @@ export const PhotoStrip = ({
             onPress={openFor(p)}
           />
         ))}
-        <FilePreview {...preview.props} />
+        <FilePreview {...preview.props} onSaveFootnote={onSaveFootnote} />
       </View>
     );
   }
@@ -441,7 +524,7 @@ export const PhotoStrip = ({
             </View>
           </View>
         ))}
-      <FilePreview {...preview.props} />
+      <FilePreview {...preview.props} onSaveFootnote={onSaveFootnote} />
     </View>
   );
 };

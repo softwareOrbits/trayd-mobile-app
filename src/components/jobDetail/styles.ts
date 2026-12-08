@@ -37,6 +37,13 @@ export const makeStyles = (theme: Theme) =>
       paddingVertical: 14,
       gap: 12,
     },
+    contactValue: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    contactLink: { textDecorationLine: 'underline' },
     rowDivider: {
       borderBottomWidth: 1,
       borderBottomColor: theme.colors.divider,
@@ -351,6 +358,17 @@ export const makeStyles = (theme: Theme) =>
       justifyContent: 'center',
     },
     photoImg: { width: '100%', height: '100%', borderRadius: theme.radii.md },
+    photoNote: {
+      position: 'absolute',
+      left: 4,
+      bottom: 4,
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      backgroundColor: theme.colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     photoRemove: {
       position: 'absolute',
       top: -6,

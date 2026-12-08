@@ -91,6 +91,7 @@ export async function queueOfflineJob(
       base64: p.base64,
       type: p.type,
       clientKey: `${tempJobId}-${stamp}-${i}`,
+      footnote: p.footnote?.trim() ? p.footnote.trim() : null,
     }));
   if (photoItems.length) {
     await enqueue({
@@ -176,6 +177,7 @@ export async function queueOfflineJob(
     takenAt: now,
     url: it.uri,
     storagePath: '',
+    footnote: it.footnote,
   }));
 
   await saveJobCache(tempJobId, {
