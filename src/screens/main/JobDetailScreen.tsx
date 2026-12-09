@@ -30,6 +30,7 @@ import {
   LineItem,
   LineItemRow,
   LocationCard,
+  ContactRows,
   PausedCard,
   PhotoStrip,
   RosterChips,
@@ -49,6 +50,9 @@ import {
   fetchJobMaterials,
   fetchJobNotes,
   fetchJobPhotos,
+  fetchJobSiteContact,
+  type JobSiteContact,
+  updateJobPhotoFootnote,
   fetchJobRoster,
   fetchJobSegments,
   finishJob,
@@ -158,6 +162,7 @@ const JobDetailScreen = () => {
   // job_assignments).
   const [materials, setMaterials] = useState<JobMaterial[]>([]);
   const [photos, setPhotos] = useState<JobPhoto[]>([]);
+  const [contact, setContact] = useState<JobSiteContact | null>(null);
   const [notes, setNotes] = useState<JobNote[]>([]);
   const [crew, setCrew] = useState<JobCrewMember[]>([]);
   const [segments, setSegments] = useState<JobSegment[]>([]);
@@ -291,6 +296,13 @@ const JobDetailScreen = () => {
       .finally(() => setLoading(false));
   }, [params.jobId, cachedDetail]);
 
+  const loadContact = useCallback(() => {
+    if (pendingRef.current) return Promise.resolve();
+    return fetchJobSiteContact(params.jobId)
+      .then(setContact)
+      .catch(() => {});
+  }, [params.jobId]);
+
   const refreshDetail = useCallback(() => {
     if (pendingRef.current || !isOnline()) {
       return cachedDetail().then(base => {
@@ -348,9 +360,10 @@ const JobDetailScreen = () => {
       navigation.addListener('focus', () => {
         refreshDetail();
         loadSession(params.jobId);
+        loadContact();
         flushAndRefresh();
       }),
-    [navigation, params.jobId, loadSession, flushAndRefresh, refreshDetail],
+    [navigation, params.jobId, loadSession, loadContact, flushAndRefresh, refreshDetail],
   );
 
   // Also flush when the app returns to the foreground ("when signal returns").
@@ -362,7 +375,7 @@ const JobDetailScreen = () => {
   }, [flushAndRefresh]);
 
   const refreshControl = usePullRefresh(() =>
-    Promise.all([refreshDetail(), loadSession(params.jobId)]),
+    Promise.all([refreshDetail(), loadSession(params.jobId), loadContact()]),
   );
 
 
@@ -1076,7 +1089,18 @@ const JobDetailScreen = () => {
     label: p.phase === 'during' ? 'MID' : p.phase.toUpperCase(),
     uri: p.url ?? undefined,
     id: p.id,
+    footnote: p.footnote ?? null,
   }));
+
+  const onSavePhotoFootnote = async (id: string, text: string) => {
+    const footnote = await updateJobPhotoFootnote(id, text);
+    setPhotos(prev => {
+      const next = prev.map(p => (p.id === id ? { ...p, footnote } : p));
+      saveJobCache(params.jobId, { photos: next });
+      return next;
+    });
+    return footnote;
+  };
 
   const onDeletePhoto = (id: string) => {
     const target = photos.find(p => p.id === id);
@@ -1129,9 +1153,6 @@ const JobDetailScreen = () => {
 
   const detailsRows = [
     { label: 'Type', value: JOB_TYPE_LABEL[detail.jobType] },
-    detail.customerPhone
-      ? { label: 'Customer phone', value: detail.customerPhone }
-      : null,
     assignedValue
       ? {
           label: crew.length > 1 ? 'Crew' : 'Assigned to',
@@ -1225,7 +1246,12 @@ const JobDetailScreen = () => {
         card={false}
       >
         {photoTags.length ? (
-          <PhotoStrip photos={photoTags} grouped onDelete={onDeletePhoto} />
+          <PhotoStrip
+                  photos={photoTags}
+                  grouped
+                  onDelete={onDeletePhoto}
+                  onSaveFootnote={onSavePhotoFootnote}
+                />
         ) : (
           <Text style={styles.emptyText}>No photos yet.</Text>
         )}
@@ -1323,6 +1349,28 @@ const JobDetailScreen = () => {
       ) : null}
     </View>
   );
+
+  const siteContactSections = contact ? (
+    <>
+      {contact.siteAddress || contact.siteEircode ? (
+        <Section title="Location" card={false}>
+          <LocationCard
+            address={contact.siteAddress}
+            eircode={contact.siteEircode}
+          />
+        </Section>
+      ) : null}
+      {contact.customerName || contact.customerPhone || contact.customerEmail ? (
+        <Section title="Customer contact">
+          <ContactRows
+            name={contact.customerName}
+            phone={contact.customerPhone}
+            email={contact.customerEmail}
+          />
+        </Section>
+      ) : null}
+    </>
+  ) : null;
 
   const body = () => {
     if (isQuote && (state === 'active' || state === 'paused')) {
@@ -1422,6 +1470,7 @@ const JobDetailScreen = () => {
                 </Callout>
               </View>
             ) : null}
+            {siteContactSections}
             {roster.length ? (
               <Section
                 title="Roster"
@@ -1479,7 +1528,12 @@ const JobDetailScreen = () => {
               card={false}
             >
               {photoTags.length ? (
-                <PhotoStrip photos={photoTags} grouped onDelete={onDeletePhoto} />
+                <PhotoStrip
+                  photos={photoTags}
+                  grouped
+                  onDelete={onDeletePhoto}
+                  onSaveFootnote={onSavePhotoFootnote}
+                />
               ) : (
                 <Text style={styles.emptyText}>No photos yet.</Text>
               )}
@@ -1564,14 +1618,7 @@ const JobDetailScreen = () => {
                 ))}
               </Section>
             ) : null}
-            {detail.customerAddress || detail.customerEircode ? (
-              <Section title="Location" card={false}>
-                <LocationCard
-                  address={detail.customerAddress}
-                  eircode={detail.customerEircode}
-                />
-              </Section>
-            ) : null}
+            {siteContactSections}
             <Section title="Details">
               {detailsRows.map((e, i) => (
                 <InfoRow
@@ -1694,14 +1741,14 @@ const JobDetailScreen = () => {
         {state === 'active' ? (
           <Text style={styles.subtitle}>
             {joinDot(
-              detail.summary ?? detail.customerAddress,
+              detail.summary ?? contact?.siteAddress ?? null,
               `day ${day}`,
             )}
           </Text>
         ) : state === 'scheduled' && scheduledFor ? (
           <Text style={styles.subtitle}>{scheduledFor}</Text>
-        ) : state === 'scheduled' ? null : detail.customerAddress ? (
-          <Text style={styles.subtitle}>{detail.customerAddress}</Text>
+        ) : state === 'scheduled' ? null : contact?.siteAddress ? (
+          <Text style={styles.subtitle}>{contact.siteAddress}</Text>
         ) : null}
 
         {body()}

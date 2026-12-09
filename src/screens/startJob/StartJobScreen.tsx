@@ -31,6 +31,7 @@ import {
   Button,
   CalendarModal,
   FilePreview,
+  FootnoteInput,
   Input,
   JobFooter,
   useFilePreview,
@@ -394,6 +395,9 @@ const StartJobScreen = () => {
   const removePhoto = (idx: number) =>
     setPhotos(prev => prev.filter((_, i) => i !== idx));
 
+  const setPhotoFootnote = (idx: number, footnote: string) =>
+    setPhotos(prev => prev.map((p, i) => (i === idx ? { ...p, footnote } : p)));
+
   const materialsToLog = jobType === 'quote' ? [] : pickedMaterials;
   const photosToLog = effectiveWhen === 'now' ? photos : [];
 
@@ -425,6 +429,7 @@ const StartJobScreen = () => {
       base64: p.base64,
       type: p.type,
       clientKey: `${jobId}-${stamp}-${i}`,
+      footnote: p.footnote?.trim() ? p.footnote.trim() : null,
     }));
     const queuePhotosOffline = () =>
       enqueue({
@@ -1231,41 +1236,46 @@ const StartJobScreen = () => {
               photos.length >= 2 ? `${photos.length} added` : '2–3 suggested',
             )}
             <View style={styles.grid}>
-              {photos.map((p, i) => (
-                <Pressable
-                  key={p.uri}
-                  style={[styles.tile, tileSize]}
-                  onPress={() =>
-                    preview.open(
-                      photos.map(x => ({ uri: x.uri, label: 'Before photo' })),
-                      i,
-                    )
-                  }
-                >
-                  <Image source={{ uri: p.uri }} style={styles.tileImg} />
-                  <View style={styles.tileTag}>
-                    <Text style={styles.tileTagText}>{`BEFORE ${i + 1}`}</Text>
-                  </View>
-                  <Pressable
-                    style={styles.tileX}
-                    onPress={() => removePhoto(i)}
-                    hitSlop={6}
-                    accessibilityLabel="Remove photo"
-                  >
-                    <Ionicons name="close" size={15} color={colors.white} />
-                  </Pressable>
-                </Pressable>
-              ))}
               <Pressable
                 style={[styles.tile, tileSize, styles.tileAdd]}
                 onPress={addPhotos}
               >
                 <CameraIcon color={colors.textMuted} />
                 <Text style={styles.tileAddText} numberOfLines={1}>
-                  {photos.length ? 'Add' : 'Add photo'}
+                  {photos.length ? 'Add another' : 'Add photo'}
                 </Text>
               </Pressable>
             </View>
+            {photos.map((p, i) => (
+              <View key={p.uri} style={styles.photoCard}>
+                <View style={styles.photoCardRow}>
+                  <Pressable
+                    onPress={() =>
+                      preview.open(
+                        photos.map(x => ({ uri: x.uri, label: 'Before photo' })),
+                        i,
+                      )
+                    }
+                  >
+                    <Image source={{ uri: p.uri }} style={styles.photoCardImg} />
+                  </Pressable>
+                  <Text style={styles.photoCardTitle}>{`Photo ${i + 1}`}</Text>
+                  <Pressable
+                    onPress={() => removePhoto(i)}
+                    hitSlop={8}
+                    accessibilityLabel="Remove photo"
+                  >
+                    <Text style={styles.photoCardRemove}>Remove</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.photoCardNote}>
+                  <FootnoteInput
+                    value={p.footnote ?? ''}
+                    onChange={t => setPhotoFootnote(i, t)}
+                  />
+                </View>
+              </View>
+            ))}
             <Text style={styles.hint}>
               Two or three photos of the existing state protect both sides if
               something’s queried.

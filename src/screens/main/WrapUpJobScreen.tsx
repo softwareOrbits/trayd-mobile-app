@@ -307,14 +307,25 @@ const WrapUpJobScreen = () => {
    * the invoice can bill each lad's own time; summing them would multiply the
    * job's duration by the size of the crew.
    */
+  const earliestSegment = useMemo(
+    () =>
+      segments.reduce<JobSegment | null>(
+        (min, s) => (!min || s.startTime < min.startTime ? s : min),
+        null,
+      ),
+    [segments],
+  );
+  const editedStartMs = startEdited && startDate ? startDate.getTime() : null;
+
   const jobStartMs = useMemo(() => {
+    if (editedStartMs != null) return editedStartMs;
     if (detail?.startedAt) return Date.parse(detail.startedAt);
     const earliest = segments.reduce<string | null>(
       (min, s) => (!min || s.startTime < min ? s.startTime : min),
       null,
     );
     return earliest ? Date.parse(earliest) : cutoffMs;
-  }, [detail?.startedAt, segments, cutoffMs]);
+  }, [editedStartMs, detail?.startedAt, segments, cutoffMs]);
 
   const hours = useMemo(
     () => Math.max(0, (cutoffMs - jobStartMs) / 3_600_000),
@@ -325,14 +336,21 @@ const WrapUpJobScreen = () => {
     let l = 0;
     for (const s of segments) {
       const rate = rates.get(s.memberId) ?? 0;
+      const edited =
+        editedStartMs != null && s.id === earliestSegment?.id
+          ? editedStartMs
+          : null;
+      const startMs = edited ?? new Date(s.startTime).getTime();
       const h =
         s.finishTime == null
-          ? Math.max(0, (cutoffMs - new Date(s.startTime).getTime()) / 3_600_000)
+          ? Math.max(0, (cutoffMs - startMs) / 3_600_000)
+          : edited != null
+          ? Math.max(0, (Date.parse(s.finishTime) - startMs) / 3_600_000)
           : s.hours ?? 0;
       l += h * rate;
     }
     return l;
-  }, [segments, rates, cutoffMs]);
+  }, [segments, rates, cutoffMs, editedStartMs, earliestSegment]);
 
   const materialsTotal = useMemo(
     () => materials.reduce((s, m) => s + m.quantity * m.unitCost, 0),
@@ -598,12 +616,7 @@ const WrapUpJobScreen = () => {
     const finishIso = finishDate.toISOString();
     const reason = editReason.trim() || null;
     const startIso = startEdited && startDate ? startDate.toISOString() : null;
-    const earliest = startIso
-      ? segments.reduce<JobSegment | null>(
-          (min, s) => (!min || s.startTime < min.startTime ? s : min),
-          null,
-        )
-      : null;
+    const earliest = startIso ? earliestSegment : null;
     try {
       await confirmJobMaterials(params.jobId).catch(() => {});
       const warnEdit = (err: unknown) =>

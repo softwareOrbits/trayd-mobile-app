@@ -6,6 +6,11 @@ export type NewCustomerPayload = {
   eircode: string;
 };
 
-export type PhotoAsset = { uri: string; base64?: string; type?: string | null };
+export type PhotoAsset = {
+  uri: string;
+  base64?: string;
+  type?: string | null;
+  footnote?: string;
+};
 
 export type CustomerMode = 'list' | 'new' | 'dedup';

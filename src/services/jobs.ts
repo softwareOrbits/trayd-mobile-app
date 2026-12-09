@@ -159,6 +159,48 @@ export async function fetchJobDetail(id: string): Promise<JobDetail> {
   });
 }
 
+export type JobSiteContact = {
+  siteAddress: string | null;
+  siteEircode: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerEmail: string | null;
+};
+
+type SiteContactRow = {
+  site_address: string | null;
+  site_eircode: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  customer_email: string | null;
+};
+
+const blankToNull = (v: string | null | undefined) => (v?.trim() ? v.trim() : null);
+
+export async function fetchJobSiteContact(
+  jobId: string,
+): Promise<JobSiteContact | null> {
+  return offlineRead(`jobSiteContact:${jobId}`, async () => {
+    const { data, error } = await supabase.rpc('get_job_site_contact', {
+      p_job_id: jobId,
+    });
+    if (error) {
+      const text = `${error.code ?? ''} ${error.message ?? ''}`;
+      if (/42501|P0002|not_assigned|job_not_found/.test(text)) return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as SiteContactRow | undefined;
+    if (!row) return null;
+    return {
+      siteAddress: blankToNull(row.site_address),
+      siteEircode: blankToNull(row.site_eircode)?.toUpperCase() ?? null,
+      customerName: blankToNull(row.customer_name),
+      customerPhone: blankToNull(row.customer_phone),
+      customerEmail: blankToNull(row.customer_email),
+    };
+  });
+}
+
 /**
  * Transition a job's status (allowed for the employee via the `jobs_tenant`
  * RLS policy). On first activation we also stamp `started_at` so the live
@@ -524,12 +566,18 @@ export async function fetchCurrentJobDayId(
 
 export type JobPhotoPhase = 'before' | 'during' | 'after';
 
+export const PHOTO_FOOTNOTE_MAX = 300;
+
+export const cleanFootnote = (text: string | null | undefined): string | null =>
+  text?.trim() ? text.trim() : null;
+
 export type JobPhoto = {
   id: string;
   phase: string;
   takenAt: string | null;
   url: string | null;
   storagePath: string;
+  footnote?: string | null;
 };
 
 type PhotoRow = {
@@ -537,12 +585,13 @@ type PhotoRow = {
   storage_path: string;
   phase: string;
   taken_at: string | null;
+  footnote: string | null;
 };
 
 export async function fetchJobPhotos(jobId: string): Promise<JobPhoto[]> {
   const { data, error } = await supabase
     .from('job_photos')
-    .select('id, storage_path, phase, taken_at')
+    .select('id, storage_path, phase, taken_at, footnote')
     .eq('job_id', jobId)
     .order('taken_at', { ascending: true });
   if (error) throw new Error(error.message);
@@ -564,7 +613,25 @@ export async function fetchJobPhotos(jobId: string): Promise<JobPhoto[]> {
     takenAt: r.taken_at,
     url: urlFor.get(r.storage_path) ?? null,
     storagePath: r.storage_path,
+    footnote: cleanFootnote(r.footnote),
   }));
+}
+
+export async function updateJobPhotoFootnote(
+  photoId: string,
+  text: string,
+): Promise<string | null> {
+  const footnote = cleanFootnote(text);
+  const { data, error } = await supabase
+    .from('job_photos')
+    .update({ footnote })
+    .eq('id', photoId)
+    .select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) {
+    throw new Error('You don’t have permission to change this photo.');
+  }
+  return footnote;
 }
 
 export async function deleteJobPhoto(input: {
@@ -594,6 +661,7 @@ export type JobPhotoInput = {
   base64?: string;
   type?: string | null;
   clientKey?: string;
+  footnote?: string | null;
 };
 
 async function readPhotoBody(p: JobPhotoInput): Promise<Blob | Uint8Array> {
@@ -630,7 +698,7 @@ export async function addJobPhotos(input: {
           cacheControl: '31536000',
         });
       if (error && !isAlreadyExists(error)) throw new Error(error.message);
-      return { path, phase: p.phase };
+      return { path, phase: p.phase, footnote: cleanFootnote(p.footnote) };
     }),
   );
 
@@ -659,6 +727,7 @@ export async function addJobPhotos(input: {
           phase: o.phase,
           taken_at: takenAt,
           sync_state: 'synced',
+          ...(o.footnote ? { footnote: o.footnote } : {}),
         })),
       );
       if (error) throw new Error(error.message);
