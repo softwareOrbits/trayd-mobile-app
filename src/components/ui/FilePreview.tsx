@@ -134,7 +134,7 @@ export const FilePreview = ({
       <View style={styles.backdrop}>
         <View style={[styles.bar, { paddingTop: insets.top + 10 }]}>
           <Pressable style={styles.barBtn} onPress={onClose} hitSlop={10}>
-            <Ionicons name="close" size={22} color={colors.white} />
+            <Ionicons name="close" size={22} color={colors.secondary} />
           </Pressable>
           {items.length > 1 ? (
             <Text style={styles.counter}>{`${index + 1} / ${items.length}`}</Text>
@@ -363,14 +363,19 @@ const makeStyles = (theme: Theme) =>
       borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.14)',
+      backgroundColor: theme.colors.white,
     },
     barSpacer: { width: 40, height: 40 },
     counter: {
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: theme.colors.white,
       fontSize: theme.typography.size.sm,
       fontFamily: theme.fonts.monoBold,
       letterSpacing: 1,
-      color: theme.colors.white,
+      color: theme.colors.secondary,
     },
     page: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },

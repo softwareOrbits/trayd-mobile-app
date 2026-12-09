@@ -426,7 +426,11 @@ const Thumb = ({
   return (
     <View style={styles.photo}>
       {photo.uri ? (
-        <Pressable onPress={onPress} disabled={!onPress}>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          style={styles.photoPress}
+        >
           <Image source={{ uri: photo.uri }} style={styles.photoImg} />
           {photo.footnote ? (
             <View style={styles.photoNote}>

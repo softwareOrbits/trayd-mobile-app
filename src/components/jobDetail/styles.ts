@@ -357,6 +357,7 @@ export const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    photoPress: { width: '100%', height: '100%' },
     photoImg: { width: '100%', height: '100%', borderRadius: theme.radii.md },
     photoNote: {
       position: 'absolute',

@@ -441,6 +441,11 @@ const EmployerWebViewScreen = () => {
     [recoverWebSession],
   );
 
+  const goBackFromError = useCallback(() => {
+    setLoadError(null);
+    webRef.current?.goBack();
+  }, []);
+
   const onLoadError = useCallback((description?: string) => {
     setLoadError(description || 'The dashboard could not be loaded.');
     setReady(true);
@@ -502,9 +507,26 @@ const EmployerWebViewScreen = () => {
                 : 'The employer dashboard address isn’t configured.'}
             </Text>
             {configured ? (
-              <Pressable onPress={retry} style={styles.retryBtn} hitSlop={8}>
-                <Text style={styles.retryText}>Try again</Text>
-              </Pressable>
+              <View style={styles.errorActions}>
+                {canGoBackRef.current ? (
+                  <Pressable
+                    onPress={goBackFromError}
+                    style={styles.backBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.backText}>Go back</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={retry}
+                  style={styles.retryBtn}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.retryText}>Try again</Text>
+                </Pressable>
+              </View>
             ) : null}
           </View>
         ) : null}
@@ -539,6 +561,22 @@ const makeStyles = (theme: Theme) =>
       fontFamily: theme.fonts.regular,
       color: theme.colors.text,
       lineHeight: 22,
+    },
+    errorActions: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    backBtn: {
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+      borderRadius: theme.radii.pill,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+    },
+    backText: {
+      fontSize: theme.typography.size.md,
+      fontFamily: theme.fonts.bold,
+      color: theme.colors.primary,
     },
     retryBtn: {
       paddingHorizontal: 20,
