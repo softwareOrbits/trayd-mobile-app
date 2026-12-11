@@ -339,6 +339,8 @@ const WrapUpJobScreen = () => {
     [segments, myMemberId],
   );
 
+  const shownHours = isOwner ? hours : unionHours(mySegments.map(rangeOf));
+
   const dayGroups = useMemo(() => {
     const groups = new Map<string, JobSegment[]>();
     for (const s of mySegments) {
@@ -701,7 +703,7 @@ const WrapUpJobScreen = () => {
         totalHours: Number(hours.toFixed(2)),
         atIso: finishIso,
       });
-      setFinalHours(total || hours);
+      setFinalHours(isOwner ? total || hours : shownHours);
       dispatch(fetchJobs());
       setSubmittedAt(fmtClock(new Date()));
       setResult('success');
@@ -734,7 +736,7 @@ const WrapUpJobScreen = () => {
             detail: { ...detail, status: 'awaiting_review' },
           });
         }
-        setFinalHours(hours);
+        setFinalHours(shownHours);
         setSubmittedAt(fmtClock(new Date()));
         setResult('offline');
       } else if (isAccessRevoked(e)) {
@@ -933,7 +935,7 @@ const WrapUpJobScreen = () => {
             }
             return sum + (s.hours ?? 0);
           }, 0)
-      : hours;
+      : shownHours;
     const dayMats = currentDayId
       ? materials
           .filter(m => m.jobDayId === currentDayId)
@@ -1469,7 +1471,10 @@ const WrapUpJobScreen = () => {
           {jobMeta ? <Text style={styles.draftMeta}>{jobMeta}</Text> : null}
 
           <View style={styles.draftDivider} />
-          <DraftRow label={`Labour · ${labourCrew}`} value={fmtHoursMin(hours)} />
+          <DraftRow
+            label={isOwner ? `Labour · ${labourCrew}` : 'Your time'}
+            value={fmtHoursMin(shownHours)}
+          />
           <DraftRow
             label={`Materials · ${materials.length} line${materials.length === 1 ? '' : 's'}`}
             value={fmtMoney(materialsTotal)}

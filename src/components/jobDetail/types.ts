@@ -1,7 +1,13 @@
 export type InfoEntry = { label: string; value: string };
 export type LineItemTag = 'VAN STOCK' | 'RECEIPT';
 export type LineItem = { name: string; tag: LineItemTag; amount: string };
-export type DayEntry = { label: string; sub: string; active?: boolean };
+export type DayEntry = {
+  label: string;
+  sub: string;
+  mine?: string;
+  total?: string;
+  active?: boolean;
+};
 export type PhotoTag = {
   label: string;
   uri?: string;

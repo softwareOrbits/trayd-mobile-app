@@ -24,7 +24,7 @@ import {
   ActionGrid,
   Callout,
   CrewHoursSheet,
-  DayRow,
+  DaysTable,
   EmployerNote,
   InfoRow,
   LineItem,
@@ -981,7 +981,7 @@ const JobDetailScreen = () => {
   // fall back to started_at for jobs started before the clock existed.
   const mySegments = myMemberId
     ? segments.filter(s => s.memberId === myMemberId)
-    : segments;
+    : [];
   const iAmWorking = segments.some(
     s => s.finishTime == null && s.memberId === myMemberId,
   );
@@ -1006,6 +1006,19 @@ const JobDetailScreen = () => {
   // Per-day breakdown from job_days (mds §5.5). The "Day N+1 · Resume today"
   // card is synthetic — resume_job materialises the row only on resume.
   const breakdown = buildDayBreakdown(days, segments, materials, now);
+  const myDayHours = new Map(
+    buildDayBreakdown(days, mySegments, materials, now).map(d => [
+      d.id,
+      d.hours,
+    ]),
+  );
+  const hoursRow = isOwner
+    ? detail.totalHours != null
+      ? { label: 'Total hours', value: `${detail.totalHours}h` }
+      : null
+    : myHasSegments
+    ? { label: 'Your hours', value: formatDuration(segElapsed.hours) }
+    : null;
   const todayISO = new Date().toISOString().slice(0, 10);
   const lastDay = breakdown.length ? breakdown[breakdown.length - 1] : null;
   const showNextDayPrompt =
@@ -1026,30 +1039,44 @@ const JobDetailScreen = () => {
   const daysSoFar =
     days.length > 1 || state === 'paused' ? (
       <Section title="Days so far" card>
-        {breakdown.map((d, i) => (
-          <DayRow
-            key={d.id}
-            day={{
-              label: `Day ${d.dayNumber} · ${fmtDayDate(d.workDate)}`,
+        <DaysTable
+          showTotal={isOwner}
+          days={[
+            ...breakdown.map(d => ({
+              label: `Day ${d.dayNumber}`,
               sub: joinDot(
-                formatDuration(d.hours),
-                d.crew <= 1 ? 'Just you' : `${d.crew} on site`,
-                money(d.materialsTotal),
+                fmtDayDate(d.workDate),
+                d.crew === 1 ? '1 person' : `${d.crew} people`,
+                d.materialsTotal > 0
+                  ? `${money(d.materialsTotal)} materials`
+                  : null,
               ),
-            }}
-            last={!showNextDayPrompt && i === breakdown.length - 1}
-          />
-        ))}
-        {showNextDayPrompt && lastDay ? (
-          <DayRow
-            day={{
-              label: `Day ${lastDay.dayNumber + 1} · Resume today`,
-              sub: '-',
-              active: true,
-            }}
-            last
-          />
-        ) : null}
+              mine: formatDuration(myDayHours.get(d.id) ?? 0),
+              total: formatDuration(d.hours),
+            })),
+            ...(showNextDayPrompt && lastDay
+              ? [
+                  {
+                    label: `Day ${lastDay.dayNumber + 1} · Resume today`,
+                    sub: 'Not started yet',
+                    active: true,
+                  },
+                ]
+              : []),
+          ]}
+          sum={
+            breakdown.length > 1
+              ? {
+                  mine: formatDuration(
+                    [...myDayHours.values()].reduce((a, h) => a + h, 0),
+                  ),
+                  total: formatDuration(
+                    breakdown.reduce((a, d) => a + d.hours, 0),
+                  ),
+                }
+              : null
+          }
+        />
       </Section>
     ) : null;
 
@@ -1395,9 +1422,7 @@ const JobDetailScreen = () => {
             </View>
             <Section title="Submitted">
               {[
-                detail.totalHours != null
-                  ? { label: 'Total hours', value: `${detail.totalHours}h` }
-                  : null,
+                hoursRow,
                 { label: 'Materials total', value: money(detail.invoiceTotal) },
                 detail.customerName
                   ? { label: 'Customer', value: detail.customerName }
@@ -1432,9 +1457,7 @@ const JobDetailScreen = () => {
             </View>
             <Section title="Final totals">
               {[
-                detail.totalHours != null
-                  ? { label: 'Total hours', value: `${detail.totalHours}h` }
-                  : null,
+                hoursRow,
                 { label: 'Invoice total', value: money(detail.invoiceTotal) },
               ]
                 .filter(Boolean)

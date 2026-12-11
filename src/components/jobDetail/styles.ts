@@ -320,7 +320,34 @@ export const makeStyles = (theme: Theme) =>
       color: theme.colors.text,
     },
 
-    dayRow: { paddingVertical: 14, gap: 2 },
+    dayRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 14,
+    },
+    dayMain: { flex: 1, gap: 2 },
+    dayHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 12,
+    },
+    dayHeadText: {
+      fontSize: 10,
+      fontFamily: theme.fonts.monoBold,
+      color: theme.colors.textMuted,
+    },
+    dayCol: { width: 82, textAlign: 'right' },
+    dayMine: {
+      fontSize: theme.typography.size.md,
+      fontFamily: theme.fonts.bold,
+      color: theme.colors.text,
+    },
+    dayTotal: {
+      fontSize: theme.typography.size.md,
+      color: theme.colors.textMuted,
+    },
     dayActive: {
       backgroundColor: theme.colors.warningBg,
       borderRadius: theme.radii.md,

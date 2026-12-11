@@ -388,18 +388,57 @@ export const PausedCard = ({
 
 /* ---------- Days-so-far rows ---------- */
 
-export const DayRow = ({ day, last }: { day: DayEntry; last?: boolean }) => {
+export const DaysTable = ({
+  days,
+  sum,
+  showTotal,
+}: {
+  days: DayEntry[];
+  sum?: { mine: string; total: string } | null;
+  showTotal?: boolean;
+}) => {
   const styles = useThemedStyles(makeStyles);
   return (
-    <View
-      style={[
-        styles.dayRow,
-        day.active ? styles.dayActive : null,
-        last || day.active ? null : styles.rowDivider,
-      ]}
-    >
-      <Text style={styles.dayLabel}>{day.label}</Text>
-      <Text style={styles.daySub}>{day.sub}</Text>
+    <View>
+      <View style={[styles.dayHead, styles.rowDivider]}>
+        <Text style={[styles.dayMain, styles.dayHeadText]}>DAY</Text>
+        <Text style={[styles.dayCol, styles.dayHeadText]}>MY HOURS</Text>
+        {showTotal ? (
+          <Text style={[styles.dayCol, styles.dayHeadText]}>TOTAL HOURS</Text>
+        ) : null}
+      </View>
+      {days.map((day, i) => (
+        <View
+          key={day.label}
+          style={[
+            styles.dayRow,
+            day.active ? styles.dayActive : null,
+            day.active || (i === days.length - 1 && !sum)
+              ? null
+              : styles.rowDivider,
+          ]}
+        >
+          <View style={styles.dayMain}>
+            <Text style={styles.dayLabel}>{day.label}</Text>
+            <Text style={styles.daySub}>{day.sub}</Text>
+          </View>
+          {day.mine ? (
+            <Text style={[styles.dayCol, styles.dayMine]}>{day.mine}</Text>
+          ) : null}
+          {showTotal && day.total ? (
+            <Text style={[styles.dayCol, styles.dayTotal]}>{day.total}</Text>
+          ) : null}
+        </View>
+      ))}
+      {sum ? (
+        <View style={styles.dayRow}>
+          <Text style={[styles.dayMain, styles.dayLabel]}>All days</Text>
+          <Text style={[styles.dayCol, styles.dayMine]}>{sum.mine}</Text>
+          {showTotal ? (
+            <Text style={[styles.dayCol, styles.dayMine]}>{sum.total}</Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 };
