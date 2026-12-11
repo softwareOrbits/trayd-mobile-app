@@ -15,6 +15,7 @@ import {
   CalendarSection,
   CalendarTaskRow,
   useCalendarData,
+  useCalendarJobs,
 } from '@/components/calendar';
 import {
   WEEKDAYS,
@@ -22,6 +23,7 @@ import {
   addMonths,
   byStartTime,
   calendarHeading,
+  calendarRange,
   isWeekend,
   leaveByDay,
   leaveRange,
@@ -37,7 +39,6 @@ import { usePullRefresh } from '@/utils/usePullRefresh';
 import { dateKey } from '@/utils/datetime';
 import { makeCalendarStyles } from '@/styles/calendar.styles';
 import {
-  STATUS_GROUP,
   type Job,
   type LeaveRequest,
   type MainStackParamList,
@@ -88,16 +89,17 @@ const CalendarScreen = () => {
     }
   }, [routeDate]);
 
-  const refreshControl = usePullRefresh(reload);
-
-  const jobsByDay = useMemo(
-    () =>
-      groupBy(
-        jobs.filter(j => STATUS_GROUP[j.status] != null),
-        j => j.scheduledDate,
-      ),
-    [jobs],
+  const month = selected.slice(0, 7);
+  const { from, to } = useMemo(() => calendarRange(month), [month]);
+  const { byDay: jobsByDay, reload: reloadDays } = useCalendarJobs(
+    jobs,
+    from,
+    to,
   );
+  const refreshControl = usePullRefresh(() =>
+    Promise.all([reload(), reloadDays()]),
+  );
+
   const tasksByDay = useMemo(
     () => groupBy(tasks, t => t.deadlineDate),
     [tasks],
@@ -112,16 +114,18 @@ const CalendarScreen = () => {
     [mode, week, selected],
   );
 
-  const inProgress = useMemo(
-    () =>
-      jobs.filter(
-        j =>
-          (j.status === 'active' ||
-            (j.status === 'paused' && j.scheduledDate)) &&
-          !(j.scheduledDate && visibleDays.has(j.scheduledDate)),
+  const inProgress = useMemo(() => {
+    const shown = new Set(
+      [...visibleDays].flatMap(key =>
+        (jobsByDay.get(key) ?? []).map(j => j.id),
       ),
-    [jobs, visibleDays],
-  );
+    );
+    return jobs.filter(
+      j =>
+        (j.status === 'active' || (j.status === 'paused' && j.scheduledDate)) &&
+        !shown.has(j.id),
+    );
+  }, [jobs, jobsByDay, visibleDays]);
 
   const openJob = (job: Job) =>
     navigation.navigate('JobDetail', { jobId: job.id });
@@ -159,9 +163,11 @@ const CalendarScreen = () => {
     const on = key === selected;
     const leave = leaveDays.has(key);
     const weekend = isWeekend(key);
-    const hasJobs = !leave && (jobsByDay.get(key)?.length ?? 0) > 0;
     const isToday = key === today;
-    const count = jobsByDay.get(key)?.length ?? 0;
+    const count = (jobsByDay.get(key) ?? []).filter(
+      j => !j.day?.released,
+    ).length;
+    const hasJobs = !leave && count > 0;
     return (
       <Pressable
         key={key}

@@ -6,6 +6,7 @@ import { base64ToUint8Array } from '@/utils/base64';
 import { imageExtFromType, imageMimeFromType } from '@/utils/image';
 import { uuidv4 } from '@/utils/uuid';
 import { offlineRead } from './readCache';
+import { bookingError, fetchCalendarJobs } from './bookings';
 import { loadJobCache } from './jobCache';
 import { isOnline } from '@/offline/connectivity';
 import type { Job, JobDetail, JobStatus, JobType, ListPage } from '@/types';
@@ -139,9 +140,11 @@ export async function fetchMyJobs(page?: ListPage): Promise<Job[]> {
 /** Earliest non-cancelled job scheduled for today — the day-start nudge target. */
 export async function fetchFirstJobIdToday(): Promise<string | null> {
   const today = todayKey();
-  const jobs = await fetchMyJobs();
+  const jobs = await fetchCalendarJobs(today, today);
   const first = jobs
-    .filter(j => j.scheduledDate === today && j.status !== 'cancelled')
+    .filter(
+      j => j.day?.planned && !j.day.released && j.status !== 'cancelled',
+    )
     .sort((a, b) =>
       (a.scheduledStartTime ?? '99').localeCompare(b.scheduledStartTime ?? '99'),
     )[0];
@@ -155,7 +158,23 @@ export async function fetchJobDetail(id: string): Promise<JobDetail> {
     if (error) throw new Error(error.message);
     const row = (Array.isArray(data) ? data[0] : data) as DetailRow | undefined;
     if (!row) throw new Error('Job not found');
-    return mapDetail(row);
+    const { data: plan, error: planError } = await supabase
+      .from('jobs')
+      .select('scheduled_end_date, past_planned_end')
+      .eq('id', id)
+      .maybeSingle();
+    if (planError) {
+      console.warn('Could not load planned dates:', planError.message);
+    }
+    const dates = plan as {
+      scheduled_end_date: string | null;
+      past_planned_end: boolean | null;
+    } | null;
+    return {
+      ...mapDetail(row),
+      scheduledEndDate: dates?.scheduled_end_date ?? null,
+      pastPlannedEnd: dates?.past_planned_end === true,
+    };
   });
 }
 
@@ -234,6 +253,7 @@ export type JobEdit = {
   title?: string | null;
   jobType?: JobType;
   scheduledDate?: string | null;
+  scheduledEndDate?: string | null;
   scheduledStartTime?: string | null;
 };
 
@@ -242,6 +262,9 @@ export async function updateJob(id: string, edit: JobEdit): Promise<void> {
   if (edit.title !== undefined) row.title = edit.title?.trim() || null;
   if (edit.jobType !== undefined) row.job_type = edit.jobType;
   if (edit.scheduledDate !== undefined) row.scheduled_date = edit.scheduledDate;
+  if (edit.scheduledEndDate !== undefined) {
+    row.scheduled_end_date = edit.scheduledEndDate;
+  }
   if (edit.scheduledStartTime !== undefined) {
     row.scheduled_start_time = edit.scheduledStartTime;
   }
@@ -250,7 +273,7 @@ export async function updateJob(id: string, edit: JobEdit): Promise<void> {
     .update(row)
     .eq('id', id)
     .select('id');
-  if (error) throw new Error(error.message);
+  if (error) throw bookingError(error);
   if (!data?.length) {
     throw new Error('You don’t have permission to edit this job.');
   }
@@ -316,7 +339,7 @@ export async function startJob(payload: StartJobPayload): Promise<string> {
         }
       : null,
     p_job_type: payload.jobType ?? 'standard',
-    p_member_ids: payload.memberIds ?? [],
+    p_member_ids: [],
     p_gps_lat: payload.gps?.lat ?? null,
     p_gps_lng: payload.gps?.lng ?? null,
     p_gps_eircode: payload.gps?.eircode ?? null,
@@ -330,6 +353,19 @@ export async function startJob(payload: StartJobPayload): Promise<string> {
     throw new Error(error.message);
   }
   const jobId = data as string;
+  if (payload.memberIds?.length) {
+    const me = await getMyMemberRef();
+    const added = await Promise.allSettled(
+      payload.memberIds
+        .filter(id => id !== me.id)
+        .map(id => addJobAssignment(jobId, id)),
+    );
+    added.forEach(r => {
+      if (r.status === 'rejected') {
+        console.warn('Could not assign a team member:', r.reason?.message);
+      }
+    });
+  }
   const title = payload.title?.trim();
   if (title) {
     const { error: titleError } = await supabase
@@ -349,6 +385,7 @@ export type ScheduleJobPayload = {
   memberIds?: string[];
   gps?: { lat: number; lng: number; eircode?: string } | null;
   scheduledDate?: string | null;
+  scheduledEndDate?: string | null;
   scheduledStartTime?: string | null;
 };
 
@@ -388,6 +425,7 @@ export async function scheduleJob(payload: ScheduleJobPayload): Promise<string> 
       status: 'scheduled',
       started_at: null,
       scheduled_date: payload.scheduledDate ?? null,
+      scheduled_end_date: payload.scheduledEndDate ?? null,
       scheduled_start_time: payload.scheduledStartTime ?? null,
       gps_lat: payload.gps?.lat ?? null,
       gps_lng: payload.gps?.lng ?? null,
@@ -397,7 +435,7 @@ export async function scheduleJob(payload: ScheduleJobPayload): Promise<string> 
     })
     .select('id')
     .single();
-  if (jobErr) throw new Error(jobErr.message);
+  if (jobErr) throw bookingError(jobErr);
   const jobId = job.id as string;
 
   const memberIds = payload.memberIds?.length ? payload.memberIds : [me.id];
@@ -1279,6 +1317,7 @@ export async function pauseJob(
     p_job_id: jobId,
     p_at: atIso ?? null,
   });
+  if (error?.message.startsWith('not_running')) return;
   if (error) throw lifecycleError(error.message);
 }
 
@@ -1291,10 +1330,21 @@ export async function resumeJob(
   atIso?: string,
   opts?: { crew?: boolean },
 ): Promise<void> {
-  const { error } = await supabase.rpc(
-    opts?.crew ? 'resume_job' : 'resume_member',
-    { p_job_id: jobId, p_at: atIso ?? null },
-  );
+  const own = { p_job_id: jobId, p_at: atIso ?? null };
+  let error: { message: string } | null;
+  if (opts?.crew) {
+    const me = await getMyMemberRef();
+    ({ error } = await supabase.rpc('resume_job', {
+      ...own,
+      p_member_ids: [me.id],
+    }));
+    if (error?.message.startsWith('job_not_paused')) {
+      ({ error } = await supabase.rpc('resume_member', own));
+    }
+  } else {
+    ({ error } = await supabase.rpc('resume_member', own));
+  }
+  if (error?.message.startsWith('already_running')) return;
   if (error) throw lifecycleError(error.message);
 }
 
@@ -1310,6 +1360,7 @@ export async function finishJob(input: {
     p_total_hours: input.totalHours ?? null,
     p_at: input.atIso ?? null,
   });
+  if (error?.message.startsWith('job_not_in_progress')) return 0;
   if (error) throw lifecycleError(error.message);
   return typeof data === 'number' ? data : num(data as never);
 }
@@ -1424,13 +1475,21 @@ export function buildDayBreakdown(
   days: JobDay[],
   segments: JobSegment[],
   materials: { jobDayId?: string | null; quantity: number; unitCost: number }[],
+  nowMs: number,
 ): DayBreakdown[] {
   return days.map(d => {
     const dSegs = segments.filter(s => s.jobDayId === d.id);
     const dMats = materials.filter(m => m.jobDayId === d.id);
     return {
       ...d,
-      hours: dSegs.reduce((sum, s) => sum + (s.hours ?? 0), 0),
+      hours: dSegs.reduce(
+        (sum, s) =>
+          sum +
+          (s.finishTime == null
+            ? Math.max(0, (nowMs - Date.parse(s.startTime)) / 3_600_000)
+            : s.hours ?? 0),
+        0,
+      ),
       crew: new Set(dSegs.map(s => s.memberId)).size,
       materialsTotal: dMats.reduce((sum, m) => sum + m.quantity * m.unitCost, 0),
     };

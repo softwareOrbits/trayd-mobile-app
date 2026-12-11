@@ -56,6 +56,8 @@ export type JobDetail = {
   rawStatus: string;
   scheduledDate: string | null;
   scheduledStartTime: string | null;
+  scheduledEndDate?: string | null;
+  pastPlannedEnd?: boolean;
   startedAt: string | null;
   finishedAt: string | null;
   employerNote: string | null;

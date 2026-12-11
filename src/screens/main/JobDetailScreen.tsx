@@ -100,6 +100,7 @@ import { usePullRefresh } from '@/utils/usePullRefresh';
 import { dayNumberFor, formatElapsed } from '@/utils/liveMeta';
 import { formatDuration } from '@/utils/duration';
 import { fmtWeekdayDMY } from '@/utils/datetime';
+import { fmtPlannedRange, isRange, fmtPlannedEnd, overdueEnd } from '@/utils/plannedDates';
 import { isNetworkError } from '@/utils/errors';
 import { toastError, toastSuccess } from '@/utils/toast';
 import { haptics } from '@/utils/haptics';
@@ -113,7 +114,6 @@ import {
 import { makeJobDetailStyles } from '@/styles/jobDetail.styles';
 import {
   detailFromCachedJob,
-  fmtDate,
   fmtTime,
   joinDot,
   money,
@@ -387,14 +387,10 @@ const JobDetailScreen = () => {
     setActing(true);
     const atIso = new Date().toISOString();
 
-    // Last one on the clock ⇒ the job itself is down, so use the crew-level RPC:
-    // only `pause_job` sets jobs.status = 'paused', which is what the Resume tab
-    // reads. If mates are still working, this is just my own break.
     const crewStillWorking = segments.some(
       s => s.finishTime == null && s.memberId !== myMemberId,
     );
-    const crewLevel =
-      action === 'pause' ? !crewStillWorking : detail.status === 'paused';
+    const crewLevel = action === 'resume' && detail.status === 'paused';
 
     try {
       if (action === 'pause') await pauseJob(detail.id, atIso, { crew: crewLevel });
@@ -935,9 +931,16 @@ const JobDetailScreen = () => {
   }
 
   const state = detailStateFor(detail.status);
+  const multiDay = isRange(detail.scheduledDate, detail.scheduledEndDate);
+  const plannedRange = fmtPlannedRange(
+    detail.scheduledDate,
+    detail.scheduledEndDate,
+  );
+  const overdueFrom = overdueEnd(detail);
+  const plannedTime = fmtTime(detail.scheduledStartTime);
   const scheduledFor = joinDot(
-    fmtDate(detail.scheduledDate),
-    fmtTime(detail.scheduledStartTime),
+    plannedRange,
+    multiDay && plannedTime ? `starts ${plannedTime}` : plannedTime,
   );
 
   const goEdit = () => {
@@ -1002,7 +1005,7 @@ const JobDetailScreen = () => {
     : '00:00:00';
   // Per-day breakdown from job_days (mds §5.5). The "Day N+1 · Resume today"
   // card is synthetic — resume_job materialises the row only on resume.
-  const breakdown = buildDayBreakdown(days, segments, materials);
+  const breakdown = buildDayBreakdown(days, segments, materials, now);
   const todayISO = new Date().toISOString().slice(0, 10);
   const lastDay = breakdown.length ? breakdown[breakdown.length - 1] : null;
   const showNextDayPrompt =
@@ -1051,8 +1054,11 @@ const JobDetailScreen = () => {
     ) : null;
 
   const scheduleRows = [
-    fmtDate(detail.scheduledDate)
-      ? { label: 'Scheduled day', value: fmtDate(detail.scheduledDate)! }
+    plannedRange
+      ? {
+          label: multiDay ? 'Planned dates' : 'Scheduled day',
+          value: plannedRange,
+        }
       : null,
     fmtTime(detail.scheduledStartTime)
       ? { label: 'Start time', value: fmtTime(detail.scheduledStartTime)! }
@@ -1749,6 +1755,14 @@ const JobDetailScreen = () => {
           <Text style={styles.subtitle}>{scheduledFor}</Text>
         ) : state === 'scheduled' ? null : contact?.siteAddress ? (
           <Text style={styles.subtitle}>{contact.siteAddress}</Text>
+        ) : null}
+        {overdueFrom ? (
+          <View style={styles.pastEnd}>
+            <Ionicons name="calendar-outline" size={14} color={colors.error} />
+            <Text style={styles.pastEndText}>
+              {fmtPlannedEnd(overdueFrom, detail.finishedAt)}
+            </Text>
+          </View>
         ) : null}
 
         {body()}

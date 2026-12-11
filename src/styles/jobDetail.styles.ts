@@ -50,7 +50,24 @@ export const makeJobDetailStyles = (theme: Theme) =>
       paddingBottom: 24,
       flexGrow: 1,
     },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    metaRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 8,
+    },
+    pastEnd: {
+      marginTop: 6,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    pastEndText: {
+      flexShrink: 1,
+      fontSize: theme.typography.size.sm,
+      fontFamily: theme.fonts.semibold,
+      color: theme.colors.error,
+    },
     metaText: {
       fontSize: theme.typography.size.xs,
       fontFamily: theme.fonts.mono,

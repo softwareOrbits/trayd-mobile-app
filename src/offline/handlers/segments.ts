@@ -1,4 +1,4 @@
-import { editSegmentFinishTime, editSegmentStartTime } from '@/services/jobs';
+import { editSegmentTimes } from '@/services/jobs';
 
 import { classifyOutcome } from '../errors';
 import type { FlushOutcome, Handler, MutationKind } from '../types';
@@ -13,12 +13,11 @@ export type SegmentEditPayload = {
 
 const edit = async (p: SegmentEditPayload): Promise<FlushOutcome> => {
   try {
-    if (p.startIso) {
-      await editSegmentStartTime(p.entryId, p.startIso, p.reason ?? null);
-    }
-    if (p.finishIso) {
-      await editSegmentFinishTime(p.entryId, p.finishIso, p.reason ?? null);
-    }
+    await editSegmentTimes(p.entryId, {
+      startIso: p.startIso,
+      finishIso: p.finishIso,
+      reason: p.reason,
+    });
     return 'done';
   } catch (e) {
     return classifyOutcome(e);

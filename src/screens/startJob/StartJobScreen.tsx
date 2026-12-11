@@ -42,6 +42,8 @@ import { lookupEircode } from '@/services/places';
 import { acquirePhotos } from '@/utils/capturePhoto';
 import { JOB_TYPE_OPTIONS, HALF_HOUR_TIME_OPTIONS } from '@/utils/constants';
 import { fmtDateWeekday } from '@/utils/datetime';
+import { fmtPlannedRange } from '@/utils/plannedDates';
+import { SchedulePills } from '@/components/startJob/SchedulePills';
 import {
   findNearestCustomer,
   fetchWorkLocations,
@@ -80,6 +82,7 @@ import { fetchJobs } from '@/store/jobsSlice';
 import { addPendingJob } from '@/store/pendingJobsSlice';
 import { queueOfflineJob } from '@/offline/jobStartActions';
 import { useTheme } from '@/theme';
+import { useBookingConflicts } from '@/utils/useBookingConflicts';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { withTimeout } from '@/utils/withTimeout';
 import { goBackSafe } from '@/utils/navigation';
@@ -166,7 +169,9 @@ const StartJobScreen = () => {
     route.params?.intent === 'plan' ? 'schedule' : 'now',
   );
   const [date, setDate] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
+  const lastDate = date && endDate && endDate > date ? endDate : null;
   const [datePicker, setDatePicker] = useState(false);
   const [timeSheet, setTimeSheet] = useState(false);
   const [matSheet, setMatSheet] = useState(false);
@@ -315,8 +320,15 @@ const StartJobScreen = () => {
   const hasCustomer = !!customerId || !!newCustomer;
   const crewOk = crew.length > 0;
   const scheduleOk = effectiveWhen !== 'schedule' || (!!date && !!time);
+  const conflicts = useBookingConflicts({
+    start: date,
+    end: lastDate,
+    memberIds: crew,
+    enabled: effectiveWhen === 'schedule',
+  });
+  const blocked = conflicts.find(c => c.blocking) ?? null;
   const titleTooLong = title.trim().length > TITLE_MAX;
-  const ready = hasCustomer && crewOk && scheduleOk && !titleTooLong;
+  const ready = hasCustomer && crewOk && scheduleOk && !titleTooLong && !blocked;
   const why = titleTooLong
     ? `Shorten the job title to ${TITLE_MAX} characters.`
     : !hasCustomer
@@ -325,6 +337,8 @@ const StartJobScreen = () => {
     ? 'Add someone on site.'
     : !scheduleOk
     ? 'Pick a date and start time.'
+    : blocked
+    ? `${blocked.message} Change the dates or who is on site.`
     : null;
 
   const listedCustomers = useMemo(() => {
@@ -564,6 +578,7 @@ const StartJobScreen = () => {
         memberIds: crewMemberIds(),
         gps: gps ?? undefined,
         scheduledDate: scheduled,
+        scheduledEndDate: scheduled ? lastDate : null,
         scheduledStartTime: scheduled && time ? `${time}:00` : null,
       });
       if (newCustomer && placeCoords) pinCustomerGps(jobId, placeCoords);
@@ -575,7 +590,7 @@ const StartJobScreen = () => {
           ? {
               type: 'success',
               text1: 'Job scheduled.',
-              text2: joinParts(fmtDateWeekday(scheduled), time),
+              text2: joinParts(fmtPlannedRange(scheduled, lastDate), time),
             }
           : {
               type: 'success',
@@ -1196,37 +1211,15 @@ const StartJobScreen = () => {
           <Text style={styles.hint}>Add yourself on site to start it now.</Text>
         ) : null}
         {effectiveWhen === 'schedule' ? (
-          <View style={styles.pills2}>
-            <Pressable
-              style={[styles.pillbtn, styles.pillWide]}
-              onPress={() => setDatePicker(true)}
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={18}
-                color={colors.secondary}
-              />
-              <Text
-                style={date ? styles.pillValue : styles.pillPlaceholder}
-                numberOfLines={1}
-              >
-                {date ? fmtDateWeekday(date) : 'Date *'}
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.pillbtn, styles.pillNarrow]}
-              onPress={() => setTimeSheet(true)}
-            >
-              <Ionicons
-                name="time-outline"
-                size={18}
-                color={colors.secondary}
-              />
-              <Text style={time ? styles.pillValue : styles.pillPlaceholder}>
-                {time ?? 'Start time *'}
-              </Text>
-            </Pressable>
-          </View>
+          <SchedulePills
+            date={date}
+            endDate={lastDate}
+            time={time}
+            conflicts={conflicts}
+            onPickDate={() => setDatePicker(true)}
+            onPickTime={() => setTimeSheet(true)}
+            onEndDate={setEndDate}
+          />
         ) : null}
 
         {effectiveWhen === 'now' ? (

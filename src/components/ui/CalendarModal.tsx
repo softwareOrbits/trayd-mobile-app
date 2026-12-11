@@ -22,6 +22,7 @@ type Props = {
   onSelect: (date: string) => void;
   onClose: () => void;
   title?: string;
+  min?: string | null;
 };
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -74,6 +75,7 @@ export const CalendarModal = ({
   onSelect,
   onClose,
   title = 'Pick a date',
+  min,
 }: Props) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -92,7 +94,9 @@ export const CalendarModal = ({
     }
   }, [visible, selected, value]);
 
-  const typedKey = keyFromDMY(typed);
+  const tooEarly = (key: string) => !!min && key < min;
+  const typedFull = keyFromDMY(typed);
+  const typedKey = typedFull && !tooEarly(typedFull) ? typedFull : null;
 
   const onType = (raw: string) => {
     const masked = maskDMY(raw);
@@ -266,10 +270,12 @@ export const CalendarModal = ({
                   const key = `${year}-${pad(month + 1)}-${pad(day)}`;
                   const isSelected = key === highlightKey;
                   const isToday = key === todayKey;
+                  const off = tooEarly(key);
                   return (
                     <Pressable
                       key={key}
                       style={styles.cell}
+                      disabled={off}
                       onPress={() => choose(day)}
                     >
                       <View
@@ -283,6 +289,7 @@ export const CalendarModal = ({
                           style={[
                             styles.dayText,
                             isSelected && styles.dayTextSelected,
+                            off && styles.dayTextOff,
                           ]}
                         >
                           {day}
@@ -296,9 +303,11 @@ export const CalendarModal = ({
             )}
           </View>
 
-          <Pressable onPress={jumpToToday} hitSlop={8} style={styles.todayBtn}>
-            <Text style={styles.todayText}>Today</Text>
-          </Pressable>
+          {tooEarly(todayKey) ? null : (
+            <Pressable onPress={jumpToToday} hitSlop={8} style={styles.todayBtn}>
+              <Text style={styles.todayText}>Today</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -417,6 +426,7 @@ export const makeStyles = (theme: Theme) =>
       color: theme.colors.onPrimary,
       fontFamily: theme.fonts.bold,
     },
+    dayTextOff: { color: theme.colors.textMuted, opacity: 0.4 },
     monthGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',

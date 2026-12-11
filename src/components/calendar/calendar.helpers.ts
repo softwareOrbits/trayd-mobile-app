@@ -1,3 +1,4 @@
+import type { CalendarEntry } from '@/services/bookings';
 import { dateKey } from '@/utils/datetime';
 import {
   JOB_TYPE_LABEL,
@@ -128,6 +129,21 @@ export const jobStatus = (job: Job): { label: string; tone: StatusTone } => {
       : 'muted';
   if (job.rawStatus === 'suspended') return { label: 'Suspended', tone: 'muted' };
   return { label: labels[job.status], tone };
+};
+
+export const dayTags = (job: CalendarEntry): string[] => {
+  const { day } = job;
+  if (!day || day.released) return [];
+  return [
+    day.worked ? (day.planned ? 'Worked' : 'Worked outside plan') : null,
+    day.pastPlannedEnd ? 'Past planned end' : null,
+  ].filter((t): t is string => !!t);
+};
+
+export const calendarRange = (month: string) => {
+  const first = `${month}-01`;
+  const last = addDays(addMonths(first, 1), -1);
+  return { from: mondayOf(first), to: addDays(mondayOf(last), 6) };
 };
 
 export const byStartTime = (a: Job, b: Job) =>

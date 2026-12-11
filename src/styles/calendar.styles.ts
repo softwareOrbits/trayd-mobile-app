@@ -483,6 +483,7 @@ export const makeCalendarStyles = (theme: Theme) =>
 export const makeCalendarJobStyles = (theme: Theme) =>
   StyleSheet.create({
     card: { backgroundColor: theme.colors.surface },
+    cardReleased: { opacity: 0.5 },
     open: { gap: 5, paddingVertical: 12, paddingHorizontal: 14 },
     openCompact: { paddingHorizontal: 10 },
     top: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },

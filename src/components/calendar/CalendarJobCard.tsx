@@ -8,11 +8,12 @@ import {
   CALENDAR_TINTS,
   makeCalendarJobStyles,
 } from '@/styles/calendar.styles';
-import { JOB_TYPE_LABEL, type Job } from '@/types';
-import { jobName, jobStatus, type StatusTone } from './calendar.helpers';
+import type { CalendarEntry } from '@/services/bookings';
+import { JOB_TYPE_LABEL } from '@/types';
+import { dayTags, jobName, jobStatus, type StatusTone } from './calendar.helpers';
 
 type Props = {
-  job: Job;
+  job: CalendarEntry;
   onOpen: () => void;
   action?: { label: string; onPress: () => void } | null;
   compact?: boolean;
@@ -21,7 +22,10 @@ type Props = {
 export const CalendarJobCard = ({ job, onOpen, action, compact }: Props) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeCalendarJobStyles);
-  const status = jobStatus(job);
+  const released = job.day?.released === true;
+  const status = released
+    ? { label: 'Released', tone: 'muted' as const }
+    : jobStatus(job);
   const tones: Record<StatusTone, { bg: string; fg: string }> = {
     scheduled: { bg: CALENDAR_TINTS.scheduledBg, fg: colors.secondary },
     done: { bg: CALENDAR_TINTS.doneBg, fg: colors.green },
@@ -29,14 +33,18 @@ export const CalendarJobCard = ({ job, onOpen, action, compact }: Props) => {
     muted: { bg: colors.surfaceMuted, fg: colors.textMuted },
   };
   const tone = tones[status.tone];
-  const timing = [timeOf(job.scheduledStartTime), JOB_TYPE_LABEL[job.jobType]]
+  const timing = [
+    timeOf(job.scheduledStartTime),
+    JOB_TYPE_LABEL[job.jobType],
+    ...dayTags(job),
+  ]
     .filter(Boolean)
     .join(' · ');
   const address = job.customerAddress?.trim() || 'Location to be confirmed';
   const eircode = job.customerEircode?.trim().toUpperCase() || null;
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, released && styles.cardReleased]}>
       <Pressable
         style={({ pressed }) => [
           styles.open,
@@ -71,7 +79,7 @@ export const CalendarJobCard = ({ job, onOpen, action, compact }: Props) => {
           {eircode ? <Text style={styles.eircode}>{eircode}</Text> : null}
         </View>
       </Pressable>
-      {action ? (
+      {action && !released ? (
         <View style={[styles.action, compact && styles.actionCompact]}>
           <Pressable
             style={({ pressed }) => [

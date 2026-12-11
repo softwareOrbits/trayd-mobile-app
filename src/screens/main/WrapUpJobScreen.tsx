@@ -23,19 +23,22 @@ import { WizardScaffold } from '@/components/wizard';
 import {
   addJobPhotos,
   confirmJobMaterials,
-  editSegmentFinishTime,
-  editSegmentStartTime,
+  editSegmentTimes,
   fetchAssignmentRates,
   fetchDefaultVatRate,
+  fetchJobDays,
   fetchJobDetail,
   fetchJobMaterials,
   fetchJobNotes,
   fetchJobPhotos,
+  fetchJobRoster,
   fetchJobSegments,
   finishJob,
   humaniseLifecycle,
   isAccessRevoked,
   pauseJob,
+  type JobCrewMember,
+  type JobDay,
   type JobMaterial,
   type JobNote,
   type JobSegment,
@@ -57,6 +60,7 @@ import { useTheme } from '@/theme';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { makeWrapUpStyles } from '@/styles/wrapUp.styles';
 import { acquirePhotos } from '@/utils/capturePhoto';
+import { dateKey, fmtDMY } from '@/utils/datetime';
 import { isNetworkError } from '@/utils/errors';
 import { goBackSafe } from '@/utils/navigation';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -69,10 +73,13 @@ import {
   fmtDateLong,
   diffLabelFor,
   fmtHoursMin,
+  unionHours,
 } from '@/components/wrapUp/helpers';
 import type { JobDetail, MainStackParamList } from '@/types';
 
 const TOTAL = WRAP_UP_TOTAL;
+
+type SegmentEdit = { start?: Date; finish?: Date; reason: string | null };
 
 const WrapUpJobScreen = () => {
   const { colors } = useTheme();
@@ -109,9 +116,18 @@ const WrapUpJobScreen = () => {
       .catch(() => {});
   }, []);
 
+  const [team, setTeam] = useState<JobCrewMember[]>([]);
+
+  useEffect(() => {
+    fetchJobRoster(params.jobId)
+      .then(setTeam)
+      .catch(() => {});
+  }, [params.jobId]);
+
   // Loaded data
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [segments, setSegments] = useState<JobSegment[]>([]);
+  const [days, setDays] = useState<JobDay[]>([]);
   const [materials, setMaterials] = useState<JobMaterial[]>([]);
   const [rates, setRates] = useState<Map<string, number>>(new Map());
   const [vatRate, setVatRate] = useState(0);
@@ -141,17 +157,16 @@ const WrapUpJobScreen = () => {
   }, [result, resetToCalendar]);
 
   // Step 1 — start & finish times
-  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [edits, setEdits] = useState<Record<string, SegmentEdit>>({});
   const [finishDate, setFinishDate] = useState<Date | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editSegmentId, setEditSegmentId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<'start' | 'finish'>('finish');
   const [editHH, setEditHH] = useState('00');
   const [editMM, setEditMM] = useState('00');
   const [editReason, setEditReason] = useState('');
   const [timeEdited, setTimeEdited] = useState(false);
-  const [startEdited, setStartEdited] = useState(false);
-  // Editor: days to shift the date, and which quick-preset is active.
-  const [editDayOffset, setEditDayOffset] = useState(0);
+  const [drafts, setDrafts] = useState<{ start?: string; finish?: string }>({});
   const [activePreset, setActivePreset] = useState<
     'down5' | 'down15' | 'now' | null
   >(null);
@@ -175,6 +190,7 @@ const WrapUpJobScreen = () => {
         : null,
     [segments, myMemberId],
   );
+  const anyOpen = segments.some(s => s.finishTime == null);
 
   const loadAfterPhotos = useCallback(async (jobId: string) => {
     try {
@@ -218,7 +234,9 @@ const WrapUpJobScreen = () => {
       rateMap: Map<string, number>,
       vat: number,
       jobNotes: JobNote[],
+      jobDays: JobDay[],
     ) => {
+      setDays(jobDays);
       setDetail(d);
       setNotes(jobNotes);
       if (
@@ -232,25 +250,21 @@ const WrapUpJobScreen = () => {
       setRates(rateMap);
       setVatRate(vat);
       setFinishDate(new Date());
-      const earliest = segs.reduce<string | null>(
-        (min, s) => (!min || s.startTime < min ? s.startTime : min),
-        null,
-      );
-      if (earliest) setStartDate(new Date(earliest));
     };
 
     (async () => {
       try {
-        const [d, segs, mats, rateMap, vat, jobNotes] = await Promise.all([
+        const [d, segs, mats, rateMap, vat, jobNotes, jobDays] = await Promise.all([
           fetchJobDetail(params.jobId),
           fetchJobSegments(params.jobId),
           fetchJobMaterials(params.jobId),
           fetchAssignmentRates(params.jobId).catch(() => new Map()),
           fetchDefaultVatRate().catch(() => 0),
           fetchJobNotes(params.jobId).catch(() => [] as JobNote[]),
+          fetchJobDays(params.jobId).catch(() => [] as JobDay[]),
         ]);
         if (!active) return;
-        hydrate(d, segs, mats, rateMap, vat, jobNotes);
+        hydrate(d, segs, mats, rateMap, vat, jobNotes, jobDays);
         saveJobCache(params.jobId, {
           detail: d,
           segments: segs,
@@ -278,6 +292,7 @@ const WrapUpJobScreen = () => {
           new Map(cached.rates ?? []),
           cached.vat ?? 0,
           cached.notes ?? [],
+          cached.days ?? [],
         );
       } finally {
         if (active) setLoading(false);
@@ -291,66 +306,72 @@ const WrapUpJobScreen = () => {
 
   // Tick the live total on step 1 while the clock is still open & unedited.
   useEffect(() => {
-    if (step !== 1 || editing || timeEdited || !openSegment) return;
+    if (step !== 1 || editing || timeEdited || !anyOpen) return;
     const id = setInterval(() => {
       setNow(Date.now());
       setFinishDate(new Date());
     }, 1000);
     return () => clearInterval(id);
-  }, [step, editing, timeEdited, openSegment]);
+  }, [step, editing, timeEdited, anyOpen]);
 
   const cutoffMs = finishDate ? finishDate.getTime() : now;
 
-  /**
-   * The job's total hours are wall clock — when the job started to when it
-   * finished — NOT the sum of the crew's segments. Segments stay per-member so
-   * the invoice can bill each lad's own time; summing them would multiply the
-   * job's duration by the size of the crew.
-   */
-  const earliestSegment = useMemo(
-    () =>
-      segments.reduce<JobSegment | null>(
-        (min, s) => (!min || s.startTime < min.startTime ? s : min),
-        null,
-      ),
-    [segments],
-  );
-  const editedStartMs = startEdited && startDate ? startDate.getTime() : null;
+  const ranges = useMemo(() => {
+    const map = new Map<string, [number, number]>();
+    for (const s of segments) {
+      const edit = edits[s.id];
+      map.set(s.id, [
+        edit?.start?.getTime() ?? Date.parse(s.startTime),
+        edit?.finish?.getTime() ??
+          (s.finishTime ? Date.parse(s.finishTime) : cutoffMs),
+      ]);
+    }
+    return map;
+  }, [segments, edits, cutoffMs]);
 
-  const jobStartMs = useMemo(() => {
-    if (editedStartMs != null) return editedStartMs;
-    if (detail?.startedAt) return Date.parse(detail.startedAt);
-    const earliest = segments.reduce<string | null>(
-      (min, s) => (!min || s.startTime < min ? s.startTime : min),
-      null,
-    );
-    return earliest ? Date.parse(earliest) : cutoffMs;
-  }, [editedStartMs, detail?.startedAt, segments, cutoffMs]);
+  const rangeOf = (s: JobSegment): [number, number] =>
+    ranges.get(s.id) ?? [Date.parse(s.startTime), cutoffMs];
 
-  const hours = useMemo(
-    () => Math.max(0, (cutoffMs - jobStartMs) / 3_600_000),
-    [cutoffMs, jobStartMs],
+  const hours = useMemo(() => unionHours([...ranges.values()]), [ranges]);
+
+  const mySegments = useMemo(
+    () => segments.filter(s => s.memberId === myMemberId),
+    [segments, myMemberId],
   );
+
+  const dayGroups = useMemo(() => {
+    const groups = new Map<string, JobSegment[]>();
+    for (const s of mySegments) {
+      const key = s.jobDayId ?? dateKey(new Date(s.startTime));
+      groups.set(key, [...(groups.get(key) ?? []), s]);
+    }
+    return [...groups].map(([key, segs], i) => {
+      const day = days.find(d => d.id === key);
+      return {
+        key,
+        segs,
+        number: day?.dayNumber ?? i + 1,
+        date: new Date(
+          day ? `${day.workDate.slice(0, 10)}T00:00:00` : segs[0].startTime,
+        ),
+      };
+    });
+  }, [mySegments, days]);
 
   const labour = useMemo(() => {
     let l = 0;
     for (const s of segments) {
       const rate = rates.get(s.memberId) ?? 0;
-      const edited =
-        editedStartMs != null && s.id === earliestSegment?.id
-          ? editedStartMs
-          : null;
-      const startMs = edited ?? new Date(s.startTime).getTime();
+      const edit = edits[s.id];
+      const [start, finish] = ranges.get(s.id) ?? [0, 0];
       const h =
-        s.finishTime == null
-          ? Math.max(0, (cutoffMs - startMs) / 3_600_000)
-          : edited != null
-          ? Math.max(0, (Date.parse(s.finishTime) - startMs) / 3_600_000)
-          : s.hours ?? 0;
+        s.hours != null && !edit?.start && !edit?.finish
+          ? s.hours
+          : Math.max(0, (finish - start) / 3_600_000);
       l += h * rate;
     }
     return l;
-  }, [segments, rates, cutoffMs, editedStartMs, earliestSegment]);
+  }, [segments, rates, ranges, edits]);
 
   const materialsTotal = useMemo(
     () => materials.reduce((s, m) => s + m.quantity * m.unitCost, 0),
@@ -362,39 +383,46 @@ const WrapUpJobScreen = () => {
   const draftTotal = subtotal + vatAmount;
 
   // ----- Step 1: time edit (start or finish) -----
-  const baseFor = (target: 'start' | 'finish') =>
-    target === 'start' ? startDate : finishDate;
+  const editSegment = segments.find(s => s.id === editSegmentId) ?? null;
 
-  const openEditor = (target: 'start' | 'finish') => {
-    const d = baseFor(target) ?? new Date();
+  const timeFor = (segment: JobSegment, target: 'start' | 'finish') =>
+    new Date(rangeOf(segment)[target === 'start' ? 0 : 1]);
+
+  const baseFor = (target: 'start' | 'finish') =>
+    editSegment ? timeFor(editSegment, target) : null;
+
+  const openEditor = (segment: JobSegment, target: 'start' | 'finish') => {
+    const d = timeFor(segment, target);
+    setEditSegmentId(segment.id);
     setEditTarget(target);
     setEditHH(two(d.getHours()));
     setEditMM(two(d.getMinutes()));
-    setEditReason('');
-    setEditDayOffset(0);
+    setEditReason(edits[segment.id]?.reason ?? '');
+    setDrafts({});
     setActivePreset(null);
     setEditing(true);
   };
 
   const switchTarget = (target: 'start' | 'finish') => {
+    if (target === editTarget) return;
     const d = baseFor(target) ?? new Date();
+    const [hh, mm] = (drafts[target] ?? fmtClock(d)).split(':');
+    setDrafts({ ...drafts, [editTarget]: `${editHH}:${editMM}` });
     setEditTarget(target);
-    setEditHH(two(d.getHours()));
-    setEditMM(two(d.getMinutes()));
-    setEditDayOffset(0);
+    setEditHH(hh);
+    setEditMM(mm);
     setActivePreset(null);
   };
 
-  // Build a Date on the target day (plus any offset) from the editor HH:MM.
-  const editedDate = () => {
-    const d = new Date(baseFor(editTarget) ?? Date.now());
-    d.setDate(d.getDate() + editDayOffset);
-    d.setHours(
-      Math.min(23, Math.max(0, parseInt(editHH, 10) || 0)),
-      Math.min(59, Math.max(0, parseInt(editMM, 10) || 0)),
-      0,
-      0,
-    );
+  const editedDate = (target: 'start' | 'finish' = editTarget) => {
+    const d = new Date(baseFor(target) ?? Date.now());
+    const draft =
+      target === editTarget ? `${editHH}:${editMM}` : drafts[target];
+    if (draft == null) return d;
+    const [hh, mm] = draft.split(':');
+    const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
+    const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
+    if (h !== d.getHours() || m !== d.getMinutes()) d.setHours(h, m, 0, 0);
     return d;
   };
 
@@ -421,26 +449,62 @@ const WrapUpJobScreen = () => {
   };
 
   const saveTimeEdit = () => {
-    const d = editedDate();
-    if (editTarget === 'finish') {
-      if (startDate && d.getTime() < startDate.getTime()) {
-        Toast.show({ type: 'error', text1: 'Finish is before the start.' });
-        return;
-      }
-      if (d.getTime() > Date.now() + 5 * 60_000) {
-        Toast.show({ type: 'error', text1: 'That time is in the future.' });
-        return;
-      }
-      setFinishDate(d);
-      setTimeEdited(true);
-    } else {
-      if (finishDate && d.getTime() > finishDate.getTime()) {
-        Toast.show({ type: 'error', text1: 'Start is after the finish.' });
-        return;
-      }
-      setStartDate(d);
-      setStartEdited(true);
+    if (!editSegment) return;
+    const startAt = editedDate('start');
+    const finishAt = editedDate('finish');
+    const start = startAt.getTime();
+    const finish = finishAt.getTime();
+    const [prevStart, prevFinish] = rangeOf(editSegment);
+    const startChanged = start !== prevStart;
+    const finishChanged = finish !== prevFinish;
+    const isOpen = editSegment.finishTime == null;
+    const endsJob = isOpen && finishChanged;
+    if (!startChanged && !finishChanged) {
+      setEditing(false);
+      return;
     }
+    const reject = (text1: string) => Toast.show({ type: 'error', text1 });
+
+    if (Math.max(start, finish) > Date.now() + 5 * 60_000) {
+      reject('That time is in the future.');
+      return;
+    }
+    if (finish <= start) {
+      reject('The start has to be before the finish.');
+      return;
+    }
+    if (
+      endsJob &&
+      segments.some(s => s.finishTime == null && s.id !== editSegment.id && rangeOf(s)[0] >= finish)
+    ) {
+      reject('Someone clocked in after that time.');
+      return;
+    }
+    const overlaps = segments.some(s => {
+      if (s.id === editSegment.id || s.memberId !== editSegment.memberId) {
+        return false;
+      }
+      const [otherStart, otherFinish] = rangeOf(s);
+      return Math.min(finish, otherFinish) - Math.max(start, otherStart) > 60_000;
+    });
+    if (overlaps) {
+      reject('That overlaps other time on this job.');
+      return;
+    }
+
+    if (endsJob) {
+      setFinishDate(finishAt);
+      setTimeEdited(true);
+    }
+    setEdits(prev => ({
+      ...prev,
+      [editSegment.id]: {
+        ...prev[editSegment.id],
+        ...(startChanged ? { start: startAt } : {}),
+        ...(finishChanged && !isOpen ? { finish: finishAt } : {}),
+        reason: editReason.trim() || null,
+      },
+    }));
     setEditing(false);
   };
 
@@ -614,24 +678,23 @@ const WrapUpJobScreen = () => {
     if (offlineActionBlocked()) return;
     setSubmitting(true);
     const finishIso = finishDate.toISOString();
-    const reason = editReason.trim() || null;
-    const startIso = startEdited && startDate ? startDate.toISOString() : null;
-    const earliest = startIso ? earliestSegment : null;
+    const changes = segments.flatMap(s => {
+      const edit = edits[s.id];
+      if (!edit) return [];
+      return [
+        {
+          entryId: s.id,
+          startIso: edit.start?.toISOString(),
+          finishIso: edit.finish?.toISOString(),
+          reason: edit.reason,
+        },
+      ];
+    });
     try {
       await confirmJobMaterials(params.jobId).catch(() => {});
-      const warnEdit = (err: unknown) =>
-        console.warn('segment edit:', err instanceof Error ? err.message : err);
-      if (earliest && startIso) {
-        await editSegmentStartTime(earliest.id, startIso, reason).catch(warnEdit);
+      for (const { entryId, ...patch } of changes) {
+        await editSegmentTimes(entryId, patch);
       }
-      if (timeEdited && openSegment) {
-        await editSegmentFinishTime(openSegment.id, finishIso, reason).catch(
-          warnEdit,
-        );
-      }
-      // Explicit total: left null, the backend sums every crew segment, which
-      // double-counts a job worked by more than one lad. The job's hours are
-      // its duration; per-member segments remain the invoice's labour lines.
       const total = await finishJob({
         jobId: params.jobId,
         summary,
@@ -649,16 +712,11 @@ const WrapUpJobScreen = () => {
           kind: 'job.confirmMaterials',
           payload: { jobId: params.jobId },
         });
-        if (earliest && startIso) {
+        for (const change of changes) {
           await enqueue({
-            id: `${earliest.id}:editStart:${finishIso}`,
+            id: `${change.entryId}:edit:${finishIso}`,
             kind: 'segment.edit',
-            payload: {
-              jobId: params.jobId,
-              entryId: earliest.id,
-              startIso,
-              reason,
-            },
+            payload: { jobId: params.jobId, ...change },
           });
         }
         await queueFinish({
@@ -693,18 +751,20 @@ const WrapUpJobScreen = () => {
     }
   };
 
-  // "Continue tomorrow" — pause (same RPC as End day, mds §1). Job stays open.
+  const othersWorking = segments.filter(
+    s => s.finishTime == null && s.memberId !== myMemberId,
+  );
+
   const continueTomorrow = async () => {
     if (pausing) return;
     if (offlineActionBlocked()) return;
     setPausing(true);
     const atIso = new Date().toISOString();
     try {
-      // Crew-level: only `pause_job` sets jobs.status = 'paused', which is what
-      // the Resume tab filters on. `pause_member` would close my segment and
-      // leave the job sitting in Live, so this screen sent you to an empty tab.
-      await pauseJob(params.jobId, atIso, { crew: true });
-      dispatch(patchJobStatus({ id: params.jobId, status: 'paused' }));
+      await pauseJob(params.jobId, atIso);
+      if (!othersWorking.length) {
+        dispatch(patchJobStatus({ id: params.jobId, status: 'paused' }));
+      }
       dispatch(fetchJobs());
       toastSuccess('Paused. See you tomorrow.');
       resetToCalendar();
@@ -715,13 +775,28 @@ const WrapUpJobScreen = () => {
           jobId: params.jobId,
           kind: 'pause',
           atIso,
-          crew: true,
+          crew: false,
         });
-        dispatch(patchJobStatus({ id: params.jobId, status: 'paused' }));
-        dispatch(setPendingJobStatus({ id: params.jobId, status: 'paused' }));
+        const paused = !othersWorking.length;
+        if (paused) {
+          dispatch(patchJobStatus({ id: params.jobId, status: 'paused' }));
+          dispatch(setPendingJobStatus({ id: params.jobId, status: 'paused' }));
+        }
         if (detail) {
           saveJobCache(params.jobId, {
-            detail: { ...detail, status: 'paused' },
+            detail: paused ? { ...detail, status: 'paused' } : detail,
+            segments: segments.map(s =>
+              s.finishTime == null && s.memberId === myMemberId
+                ? {
+                    ...s,
+                    finishTime: atIso,
+                    hours: Math.max(
+                      0,
+                      (Date.parse(atIso) - Date.parse(s.startTime)) / 3_600_000,
+                    ),
+                  }
+                : s,
+            ),
           });
         }
         Toast.show({ type: 'info', text1: 'Saved offline. It will sync.' });
@@ -850,7 +925,7 @@ const WrapUpJobScreen = () => {
     const currentDayId =
       openSegment?.jobDayId ?? dayIds[dayIds.length - 1] ?? null;
     const dayHours = currentDayId
-      ? segments
+      ? mySegments
           .filter(s => s.jobDayId === currentDayId)
           .reduce((sum, s) => {
             if (s.finishTime == null) {
@@ -890,7 +965,7 @@ const WrapUpJobScreen = () => {
             </View>
             <Text style={styles.recommendTitle}>Finish &amp; submit</Text>
             <Text style={styles.recommendText}>
-              Submit to your office now · single-day invoice generated.
+              Submit to your office now · one draft invoice for the whole job.
             </Text>
             <View style={styles.recommendStat}>
               <Text style={styles.recommendStatText}>
@@ -954,11 +1029,12 @@ const WrapUpJobScreen = () => {
     const base = baseFor(editTarget) ?? new Date();
     const editD = editedDate();
     const diffMin = Math.round((editD.getTime() - base.getTime()) / 60_000);
-    const targetWord = editTarget === 'start' ? 'start' : 'finish';
     const presets: { k: 'down5' | 'down15' | 'now'; label: string }[] = [
       { k: 'down5', label: 'Round down 5m' },
       { k: 'down15', label: 'Round down 15m' },
-      { k: 'now', label: `Now · ${fmtClock(new Date())}` },
+      ...(editTarget === 'finish' && editSegment?.finishTime == null
+        ? [{ k: 'now' as const, label: `Now · ${fmtClock(new Date())}` }]
+        : []),
     ];
     title = 'Edit job times';
     subtitle =
@@ -983,19 +1059,7 @@ const WrapUpJobScreen = () => {
 
         <View style={styles.dateRow}>
           <Text style={styles.dateLabel}>DATE</Text>
-          <View style={styles.dateStepper}>
-            <Pressable onPress={() => setEditDayOffset(o => o - 1)} hitSlop={8}>
-              <Ionicons name="chevron-back" size={18} color={colors.secondary} />
-            </Pressable>
-            <Text style={styles.dateValue}>{fmtDateLong(editD)}</Text>
-            <Pressable onPress={() => setEditDayOffset(o => o + 1)} hitSlop={8}>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={colors.secondary}
-              />
-            </Pressable>
-          </View>
+          <Text style={styles.dateValue}>{fmtDateLong(editD)}</Text>
         </View>
 
         <View style={styles.timeEditCard}>
@@ -1047,7 +1111,7 @@ const WrapUpJobScreen = () => {
         {/* Details list */}
         <View style={styles.detailList}>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Auto-detected</Text>
+            <Text style={styles.detailLabel}>Logged time</Text>
             <Text style={styles.detailMuted}>{fmtClock(base)}</Text>
           </View>
           <View style={styles.detailRow}>
@@ -1073,52 +1137,129 @@ const WrapUpJobScreen = () => {
     );
     footer = (
       <Button
-        label={`Save ${targetWord} · ${editHH}:${editMM}`}
+        label="Save times"
         fullWidth
         onPress={saveTimeEdit}
       />
     );
   } else if (step === 1) {
+    const myHours = unionHours(mySegments.map(rangeOf));
     title = 'Finishing now?';
-    subtitle = `We logged your start at ${
-      startDate ? fmtClock(startDate) : '-'
-    } and finish at ${
-      finishDate ? fmtClock(finishDate) : '-'
-    }. Adjust either if you need to fix things up retroactively.`;
+    subtitle =
+      dayGroups.length > 1
+        ? 'Check the times for each day before you finish.'
+        : 'Check your times before you finish.';
     body = (
       <View style={styles.gap12}>
-        <View style={styles.timeCard}>
-          <View style={styles.flexRow}>
-            <Text style={styles.timeLabel}>STARTED</Text>
-            <Pressable onPress={() => openEditor('start')} hitSlop={8}>
-              <Text style={styles.editLink}>Edit</Text>
-            </Pressable>
+        {dayGroups.map(g => {
+          const single = g.segs.length === 1;
+          return (
+          <View key={g.key} style={styles.dayCard}>
+            <View style={styles.dayHead}>
+              <View style={styles.dayHeadMain}>
+                <Text style={styles.dayTitle} numberOfLines={1}>
+                  {`Day ${g.number} · ${fmtDateLong(g.date)}`}
+                </Text>
+                {single ? (
+                  <Pressable
+                    onPress={() => openEditor(g.segs[0], 'start')}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit day ${g.number} times`}
+                  >
+                    <Text style={styles.editLink}>Edit</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={styles.dayHours}>
+                {fmtHoursMin(unionHours(g.segs.map(rangeOf)))}
+              </Text>
+            </View>
+            {g.segs.map((s, i) => {
+              return (
+                <View
+                  key={s.id}
+                  style={i > 0 && styles.dayRowDivider}
+                >
+                  {!single ? (
+                    <View style={styles.dayRowHead}>
+                      <Text style={styles.dayName}>{`Session ${i + 1}`}</Text>
+                      <Pressable
+                        onPress={() => openEditor(s, 'start')}
+                        hitSlop={12}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.editLink}>Edit</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  <View style={styles.dayTimes}>
+                    {(['start', 'finish'] as const).map(t => {
+                      const at = timeFor(s, t);
+                      const live =
+                        t === 'finish' && s.finishTime == null && !timeEdited;
+                      const changed =
+                        t === 'start'
+                          ? edits[s.id]?.start != null
+                          : s.finishTime == null
+                          ? timeEdited
+                          : edits[s.id]?.finish != null;
+                      const otherDay = dateKey(at) !== dateKey(g.date);
+                      const note = [
+                        otherDay ? fmtDMY(at) : null,
+                        changed ? 'Edited' : live ? 'Now' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <Pressable
+                          key={t}
+                          style={({ pressed }) => [
+                            styles.dayTime,
+                            t === 'finish' && styles.dayTimeSplit,
+                            pressed && styles.dayTimePressed,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${
+                            t === 'start' ? 'Started' : 'Finished'
+                          } ${fmtClock(at)}, edit`}
+                          onPress={() => openEditor(s, t)}
+                        >
+                          <Text style={styles.timeLabel}>
+                            {t === 'start' ? 'STARTED' : 'FINISHED'}
+                          </Text>
+                          <View style={styles.dayTimeLine}>
+                            <Text style={styles.dayTimeValue}>
+                              {fmtClock(at)}
+                            </Text>
+                            {note ? (
+                              <Text style={styles.dayTimeNote}>{note}</Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
           </View>
-          <Text style={styles.timeValue}>
-            {startDate ? fmtClock(startDate) : '-'}
-          </Text>
-        </View>
-        <View style={[styles.timeCard, styles.timeCardActive]}>
-          <View style={styles.flexRow}>
-            <Text style={styles.timeLabel}>FINISHED</Text>
-            <Pressable onPress={() => openEditor('finish')} hitSlop={8}>
-              <Text style={styles.editLink}>Edit</Text>
-            </Pressable>
+          );
+        })}
+        {mySegments.length === 0 ? (
+          <View style={styles.sumCard}>
+            <Text style={styles.sumNote}>You have no time logged on this job.</Text>
           </View>
-          <Text style={styles.timeValue}>
-            {finishDate ? fmtClock(finishDate) : '-'}
-          </Text>
-        </View>
-        <View style={styles.totalCard}>
+        ) : null}
+        <View style={styles.sumCard}>
           <Text style={styles.totalLabel}>HOURS WORKED</Text>
-          <Text style={styles.totalValue}>{fmtHoursMin(hours)}</Text>
+          <Text style={styles.sumValue}>{fmtHoursMin(myHours)}</Text>
         </View>
         <View style={styles.warnBox}>
           <Ionicons name="alert-circle" size={18} color={colors.warning} />
           <Text style={styles.warnText}>
-            <Text style={styles.warnStrong}>Forgot to off the timer? </Text>
-            Tap a card to set the real start or finish time. We log the edit so
-            {` ${ownerName}`} can see what you changed.
+            <Text style={styles.warnStrong}>Wrong time? </Text>
+            Tap it to fix it. We log the change so {ownerName} can see it.
           </Text>
         </View>
       </View>
@@ -1126,7 +1267,11 @@ const WrapUpJobScreen = () => {
     footer = (
       <>
         <Button
-          label={`Finish at ${finishDate ? fmtClock(finishDate) : '-'} ✓`}
+          label={
+            anyOpen && finishDate
+              ? `Finish at ${fmtClock(finishDate)} ✓`
+              : 'Finish job'
+          }
           fullWidth
           onPress={() => setStep(2)}
         />
@@ -1288,8 +1433,15 @@ const WrapUpJobScreen = () => {
       </>
     );
   } else {
+    const stillWorking = Array.from(
+      new Set(
+        othersWorking.map(
+          s => team.find(m => m.id === s.memberId)?.name ?? 'a team member',
+        ),
+      ),
+    ).join(', ');
     const crewCount = new Set(segments.map(s => s.memberId)).size;
-    const labourCrew = crewCount <= 1 ? 'just you' : `${crewCount} crew`;
+    const labourCrew = crewCount <= 1 ? 'just you' : `team of ${crewCount}`;
     const dayIds = Array.from(
       new Set(segments.map(s => s.jobDayId).filter(Boolean)),
     );
@@ -1339,6 +1491,15 @@ const WrapUpJobScreen = () => {
             {ownerName}&apos;s review may change this
           </Text>
         </View>
+
+        {othersWorking.length && myMemberId ? (
+          <View style={styles.warnBox}>
+            <Ionicons name="alert-circle" size={18} color={colors.warning} />
+            <Text style={styles.warnText}>
+              {`Still working: ${stillWorking}. Finishing clocks them out.`}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.warnBox}>
           <Ionicons name="information-circle" size={18} color={colors.warning} />

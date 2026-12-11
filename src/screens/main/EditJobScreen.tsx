@@ -26,7 +26,7 @@ import {
   JobFooter,
 } from '@/components/ui';
 import { JOB_TYPE_OPTIONS, HALF_HOUR_TIME_OPTIONS } from '@/utils/constants';
-import { fmtDateWeekday } from '@/utils/datetime';
+import { SchedulePills } from '@/components/startJob/SchedulePills';
 import {
   addJobAssignment,
   fetchJobDetail,
@@ -47,6 +47,7 @@ import { useAppDispatch } from '@/store/hooks';
 import { fetchJobs } from '@/store/jobsSlice';
 import { useTheme } from '@/theme';
 import { makeNewJobStyles } from '@/styles/newJob.styles';
+import { useBookingConflicts } from '@/utils/useBookingConflicts';
 import { useThemedStyles } from '@/utils/useThemedStyles';
 import { goBackSafe } from '@/utils/navigation';
 import type { JobType, MainStackParamList } from '@/types';
@@ -57,6 +58,7 @@ type Original = {
   title: string;
   jobType: JobType;
   date: string | null;
+  endDate: string | null;
   time: string | null;
   crew: string[];
 };
@@ -105,7 +107,9 @@ const EditJobScreen = () => {
   const [title, setTitle] = useState('');
   const [when, setWhen] = useState<When>('nodate');
   const [date, setDate] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
+  const lastDate = date && endDate && endDate > date ? endDate : null;
   const [datePicker, setDatePicker] = useState(false);
   const [timeSheet, setTimeSheet] = useState(false);
 
@@ -139,10 +143,15 @@ const EditJobScreen = () => {
         });
         setTitle(d.title ?? '');
         setJobType(d.jobType);
+        const end =
+          d.scheduledDate && (d.scheduledEndDate ?? '') > d.scheduledDate
+            ? d.scheduledEndDate ?? null
+            : null;
         setDate(d.scheduledDate);
+        setEndDate(end);
         setTime(t);
         setWhen(d.scheduledDate ? 'schedule' : 'nodate');
-        setOriginal({ title: d.title ?? '', jobType: d.jobType, date: d.scheduledDate, time: t, crew: ids });
+        setOriginal({ title: d.title ?? '', jobType: d.jobType, date: d.scheduledDate, endDate: end, time: t, crew: ids });
         setMaterials(mats.filter(m => m.source === 'van_stock'));
         setAssigned(members);
         setCrew(ids);
@@ -189,6 +198,7 @@ const EditJobScreen = () => {
 
   const keptMaterials = materials.filter(m => !removedIds.includes(m.id));
   const scheduledDate = when === 'schedule' ? date : null;
+  const scheduledEnd = when === 'schedule' ? lastDate : null;
   const scheduledTime = when === 'schedule' ? time : null;
 
   const jobDirty =
@@ -196,6 +206,7 @@ const EditJobScreen = () => {
     (title.trim() !== original.title.trim() ||
       jobType !== original.jobType ||
       scheduledDate !== original.date ||
+      scheduledEnd !== original.endDate ||
       scheduledTime !== original.time);
   const crewDirty = !!original && !sameSet(crew, original.crew);
   const materialsDirty = removedIds.length > 0 || pickedMaterials.length > 0;
@@ -203,13 +214,29 @@ const EditJobScreen = () => {
 
   const crewOk = crew.length > 0 || !original?.crew.length;
   const scheduleOk = when !== 'schedule' || (!!date && !!time);
-  const ready = !loading && dirty && crewOk && scheduleOk;
+  const conflicts = useBookingConflicts({
+    start: date,
+    end: lastDate,
+    memberIds: crew,
+    jobId: params.jobId,
+    enabled: !loading && when === 'schedule',
+  });
+  const datesChanged =
+    scheduledDate !== original?.date || scheduledEnd !== original?.endDate;
+  const blocked =
+    conflicts.find(
+      c =>
+        c.blocking && (datesChanged || !original?.crew.includes(c.memberId)),
+    ) ?? null;
+  const ready = !loading && dirty && crewOk && scheduleOk && !blocked;
   const why = loading
     ? null
     : !crewOk
     ? 'Add someone on site.'
     : !scheduleOk
     ? 'Pick a date and start time.'
+    : blocked
+    ? `${blocked.message} Change the dates or who is on site.`
     : !dirty
     ? 'Make a change to save it.'
     : null;
@@ -240,6 +267,7 @@ const EditJobScreen = () => {
           title: title.trim() || null,
           jobType,
           scheduledDate,
+          scheduledEndDate: scheduledEnd,
           scheduledStartTime: scheduledTime ? `${scheduledTime}:00` : null,
         });
       }
@@ -488,37 +516,15 @@ const EditJobScreen = () => {
             })}
           </View>
           {when === 'schedule' ? (
-            <View style={styles.pills2}>
-              <Pressable
-                style={[styles.pillbtn, styles.pillWide]}
-                onPress={() => setDatePicker(true)}
-              >
-                <Ionicons
-                  name="calendar-outline"
-                  size={18}
-                  color={colors.secondary}
-                />
-                <Text
-                  style={date ? styles.pillValue : styles.pillPlaceholder}
-                  numberOfLines={1}
-                >
-                  {date ? fmtDateWeekday(date) : 'Date *'}
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[styles.pillbtn, styles.pillNarrow]}
-                onPress={() => setTimeSheet(true)}
-              >
-                <Ionicons
-                  name="time-outline"
-                  size={18}
-                  color={colors.secondary}
-                />
-                <Text style={time ? styles.pillValue : styles.pillPlaceholder}>
-                  {time ?? 'Start time *'}
-                </Text>
-              </Pressable>
-            </View>
+            <SchedulePills
+              date={date}
+              endDate={lastDate}
+              time={time}
+              conflicts={conflicts}
+              onPickDate={() => setDatePicker(true)}
+              onPickTime={() => setTimeSheet(true)}
+              onEndDate={setEndDate}
+            />
           ) : null}
         </ScrollView>
       )}
